@@ -8,7 +8,7 @@
 #![deny(clippy::large_stack_frames)]
 
 use alloc::boxed::Box;
-use defmt::{debug, info};
+use defmt::{debug, info, warn};
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use esp_hal::analog::adc::{Adc, AdcCalCurve, AdcConfig, Attenuation};
@@ -81,14 +81,16 @@ async fn main(spawner: Spawner) -> ! {
 }
 
 pub fn v_into_percentage(v: u16, v_max: u16) -> u16 {
-    if v == v_max {
-        // would otherwise overflow to 0; clamp to MAX instead
+    if v >= v_max {
+        // would otherwise overflow; clamp to MAX instead
+        if v > v_max {
+            warn!(
+                "Read higher than expected value on ADC input: V = {}, V_max = {}",
+                v, v_max
+            );
+        }
         return u16::MAX;
     }
-    debug_assert!(
-        v < v_max,
-        "Converting voltages larger than V_max should not happen and would lead to overflow"
-    );
     (((v as u32) << 16) / (v_max as u32)) as u16
 }
 
@@ -99,11 +101,11 @@ async fn output_task(
     adc: ADC1<'static>,
     input_pin: GPIO2<'static>,
 ) {
-    const V_REF: u16 = 2837; // Maximum readable voltage at 11 db attenuation
+    const V_REF: u16 = 1550; // Maximum input voltage in mV at filtered divider
 
     let mut config = AdcConfig::new();
     let mut input_pin =
-        config.enable_pin_with_cal::<_, AdcCalCurve<_>>(input_pin, Attenuation::_11dB);
+        config.enable_pin_with_cal::<_, AdcCalCurve<_>>(input_pin, Attenuation::_6dB);
     let mut adc = Adc::new(adc, config).into_async();
     let mut read = async || v_into_percentage(adc.read_oneshot(&mut input_pin).await, V_REF);
 

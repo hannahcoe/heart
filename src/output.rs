@@ -4,7 +4,10 @@ use embassy_time::{Duration, Instant, Timer};
 use crate::generator::{Dropout, Heartbeat};
 
 const PULSE_LENGTH: Duration = Duration::from_millis(70);
-const PULSE_SAMPLE_FREQUENCY: Duration = Duration::from_millis(1);
+const PULSE_DETECT_SAMPLE_FREQUENCY: Duration = Duration::from_millis(1);
+const PULSE_SETTLE_TIME: Duration = Duration::from_millis(10);
+const PULSE_SAMPLE_TIME: Duration = Duration::from_millis(20);
+const PULSE_SAMPLE_COUNT: u8 = 100;
 // pulse thresholds with hysteresis
 const PULSE_THRESHOLD_RISING: u16 = (5 * u16::MAX as u32 / 100) as u16; // 5 %
 const PULSE_THRESHOLD_FALLING: u16 = (3 * u16::MAX as u32 / 100) as u16; // 3 %
@@ -34,7 +37,7 @@ pub async fn simulate_heart(
                 if let Some((time, value)) = wait_for_pulse_until(
                     &mut input,
                     detect_rising_edge,
-                    PULSE_SAMPLE_FREQUENCY,
+                    PULSE_DETECT_SAMPLE_FREQUENCY,
                     Instant::now() + PULSE_LENGTH,
                 )
                 .await
@@ -50,7 +53,7 @@ pub async fn simulate_heart(
                 if wait_for_pulse_until(
                     &mut input,
                     detect_rising_edge,
-                    PULSE_SAMPLE_FREQUENCY,
+                    PULSE_DETECT_SAMPLE_FREQUENCY,
                     Instant::now() + MAX_EXTERNAL_DELAY,
                 )
                 .await
@@ -61,9 +64,9 @@ pub async fn simulate_heart(
                 }
 
                 // wait for pulse to settle (due to low-pass)
-                Timer::after_millis(5).await;
-                // collect 5 samples over the next 20 ms to average jitter (due to PWM-generated signal of possibly low frequency)
-                let value = average_over(&mut input, Duration::from_millis(20), 5).await;
+                Timer::after(PULSE_SETTLE_TIME).await;
+                // collect multiple samples over a duration to average jitter (due to PWM-generated signal of possibly low frequency)
+                let value = average_over(&mut input, PULSE_SAMPLE_TIME, PULSE_SAMPLE_COUNT).await;
                 if value.abs_diff((heartbeat.amplitude as u16) << 8) >= max_difference {
                     return Death::WrongAmplitude(value);
                 }
@@ -72,7 +75,7 @@ pub async fn simulate_heart(
                 wait_for_pulse_until(
                     &mut input,
                     detect_falling_edge,
-                    PULSE_SAMPLE_FREQUENCY,
+                    PULSE_DETECT_SAMPLE_FREQUENCY,
                     heartbeat.next_beat,
                 )
                 .await;
@@ -83,7 +86,7 @@ pub async fn simulate_heart(
         if let Some((time, value)) = wait_for_pulse_until(
             &mut input,
             detect_rising_edge,
-            PULSE_SAMPLE_FREQUENCY,
+            PULSE_DETECT_SAMPLE_FREQUENCY,
             heartbeat.next_beat,
         )
         .await
@@ -121,11 +124,11 @@ pub async fn average_over(
     samples: u8,
 ) -> u16 {
     let interval = duration / samples as u32;
+    let start = Instant::now();
     let mut sum = 0u32;
-    for _ in 0..samples {
-        let next = Instant::now() + interval;
+    for i in 0..samples {
+        Timer::at(start + (i as u32 * interval)).await;
         sum += read_fn().await as u32;
-        Timer::at(next).await;
     }
     (sum / samples as u32) as u16
 }
