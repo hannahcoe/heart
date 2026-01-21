@@ -7,11 +7,24 @@
 )]
 #![deny(clippy::large_stack_frames)]
 
-use defmt::info;
+use alloc::boxed::Box;
+use defmt::{debug, info};
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
+use esp_hal::analog::adc::{Adc, AdcCalCurve, AdcConfig, Attenuation};
 use esp_hal::clock::CpuClock;
+use esp_hal::gpio::AnyPin;
+use esp_hal::interrupt;
+use esp_hal::ledc::channel::{self, ChannelHW, ChannelIFace};
+use esp_hal::ledc::{
+    LSGlobalClkSource, Ledc, LowSpeed,
+    timer::{self, TimerIFace},
+};
+use esp_hal::peripherals::{ADC1, GPIO2, LEDC};
+use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
+use heart::generator::{DropoutGenerator, HeartbeatGenerator};
+use heart::output;
 use panic_rtt_target as _;
 
 extern crate alloc;
@@ -47,13 +60,86 @@ async fn main(spawner: Spawner) -> ! {
         esp_radio::wifi::new(&radio_init, peripherals.WIFI, Default::default())
             .expect("Failed to initialize Wi-Fi controller");
 
-    // TODO: Spawn some tasks
+    // standard spawner
     let _ = spawner;
 
-    loop {
-        info!("Hello world!");
-        Timer::after(Duration::from_secs(1)).await;
-    }
+    let priority_executor = Box::leak(Box::new(esp_rtos::embassy::InterruptExecutor::new(
+        sw_interrupt.software_interrupt1,
+    )));
 
-    // for inspiration have a look at the examples at https://github.com/esp-rs/esp-hal/tree/esp-hal-v~1.0/examples
+    let priority_spawner = priority_executor.start(interrupt::Priority::Priority15);
+    priority_spawner.must_spawn(output_task(
+        peripherals.LEDC,
+        peripherals.GPIO3.into(),
+        peripherals.ADC1,
+        peripherals.GPIO2,
+    ));
+
+    loop {
+        Timer::after(Duration::from_secs(60)).await;
+    }
+}
+
+pub fn v_into_percentage(v: u16, v_max: u16) -> u16 {
+    if v == v_max {
+        // would otherwise overflow to 0; clamp to MAX instead
+        return u16::MAX;
+    }
+    debug_assert!(
+        v < v_max,
+        "Converting voltages larger than V_max should not happen and would lead to overflow"
+    );
+    (((v as u32) << 16) / (v_max as u32)) as u16
+}
+
+#[embassy_executor::task]
+async fn output_task(
+    ledc: LEDC<'static>,
+    output_pin: AnyPin<'static>,
+    adc: ADC1<'static>,
+    input_pin: GPIO2<'static>,
+) {
+    const V_REF: u16 = 2837; // Maximum readable voltage at 11 db attenuation
+
+    let mut config = AdcConfig::new();
+    let mut input_pin =
+        config.enable_pin_with_cal::<_, AdcCalCurve<_>>(input_pin, Attenuation::_11dB);
+    let mut adc = Adc::new(adc, config).into_async();
+    let mut read = async || v_into_percentage(adc.read_oneshot(&mut input_pin).await, V_REF);
+
+    let mut ledc = Ledc::new(ledc);
+    ledc.set_global_slow_clock(LSGlobalClkSource::APBClk);
+
+    let mut ls_timer0 = ledc.timer::<LowSpeed>(timer::Number::Timer0);
+    ls_timer0
+        .configure(timer::config::Config {
+            duty: timer::config::Duty::Duty8Bit,
+            clock_source: timer::LSClockSource::APBClk,
+            frequency: Rate::from_khz(312),
+        })
+        .unwrap();
+
+    let mut channel0 = ledc.channel(channel::Number::Channel0, output_pin);
+    channel0
+        .configure(channel::config::Config {
+            timer: &ls_timer0,
+            duty_pct: 100,
+            drive_mode: esp_hal::gpio::DriveMode::PushPull,
+        })
+        .unwrap();
+    let mut write = |v| {
+        channel0.set_duty_hw(v as u32);
+        debug!("Set duty to {}", v);
+    };
+
+    let death = output::simulate_heart(
+        &mut read,
+        &mut write,
+        v_into_percentage(1500, 5000),
+        HeartbeatGenerator::default(),
+        DropoutGenerator::default(),
+    )
+    .await;
+
+    info!("Died: {}", death);
 }
