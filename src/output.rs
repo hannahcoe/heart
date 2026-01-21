@@ -1,15 +1,139 @@
-use crate::generator::{Dropout, DropoutGenerator, HeartbeatGenerator};
+use embassy_futures::select::select;
+use embassy_time::{Duration, Instant, Timer};
 
-#[embassy_executor::task]
-async fn output_task() {
-    let heartbeat_generator = HeartbeatGenerator::default();
-    let dropout_generator = DropoutGenerator::default();
+use crate::generator::{Dropout, Heartbeat};
 
+const PULSE_LENGTH: Duration = Duration::from_millis(70);
+const PULSE_SAMPLE_FREQUENCY: Duration = Duration::from_millis(1);
+// pulse thresholds with hysteresis
+const PULSE_THRESHOLD_RISING: u16 = (5 * u16::MAX as u32 / 100) as u16; // 5 %
+const PULSE_THRESHOLD_FALLING: u16 = (3 * u16::MAX as u32 / 100) as u16; // 3 %
+const MAX_EXTERNAL_DELAY: Duration = Duration::from_millis(110);
+
+#[derive(Debug, Clone, Copy, defmt::Format)]
+pub enum Death {
+    UnnecessaryPulse { time: Instant, value: u16 },
+    TooLate,
+    WrongAmplitude(u16),
+}
+
+pub async fn simulate_heart(
+    mut input: impl AsyncFnMut() -> u16,
+    mut output: impl FnMut(u8),
+    max_difference: u16,
+    heartbeat_generator: impl Iterator<Item = Heartbeat>,
+    dropout_generator: impl Iterator<Item = Dropout>,
+) -> Death {
     for (heartbeat, dropout) in heartbeat_generator.zip(dropout_generator) {
-        let _ = heartbeat; // TODO: <- use
         match dropout {
-            Dropout::Beat => todo!("TODO: output heartbeat"),
-            Dropout::DontBeat => todo!("TODO: wait for input"),
+            Dropout::Beat => {
+                // do beat
+                output(heartbeat.amplitude);
+
+                // no pulse during beat
+                if let Some((time, value)) = wait_for_pulse_until(
+                    &mut input,
+                    detect_rising_edge,
+                    PULSE_SAMPLE_FREQUENCY,
+                    Instant::now() + PULSE_LENGTH,
+                )
+                .await
+                {
+                    output(0); // die
+                    return Death::UnnecessaryPulse { time, value };
+                }
+
+                output(0);
+            }
+            Dropout::DontBeat => {
+                // wait for pulse rising edge from outside
+                if wait_for_pulse_until(
+                    &mut input,
+                    detect_rising_edge,
+                    PULSE_SAMPLE_FREQUENCY,
+                    Instant::now() + MAX_EXTERNAL_DELAY,
+                )
+                .await
+                .is_none()
+                {
+                    // did not detect rising edge
+                    return Death::TooLate;
+                }
+
+                // wait for pulse to settle (due to low-pass)
+                Timer::after_millis(5).await;
+                // collect 5 samples over the next 20 ms to average jitter (due to PWM-generated signal of possibly low frequency)
+                let value = average_over(&mut input, Duration::from_millis(20), 5).await;
+                if value.abs_diff((heartbeat.amplitude as u16) << 8) >= max_difference {
+                    return Death::WrongAmplitude(value);
+                }
+
+                // wait for pulse end (at most until next pulse)
+                wait_for_pulse_until(
+                    &mut input,
+                    detect_falling_edge,
+                    PULSE_SAMPLE_FREQUENCY,
+                    heartbeat.next_beat,
+                )
+                .await;
+            }
+        }
+
+        // wait until next beat; ensure no pulse is coming
+        if let Some((time, value)) = wait_for_pulse_until(
+            &mut input,
+            detect_rising_edge,
+            PULSE_SAMPLE_FREQUENCY,
+            heartbeat.next_beat,
+        )
+        .await
+        {
+            return Death::UnnecessaryPulse { time, value };
         }
     }
+    unreachable!("Failed to generate next heartbeat");
+}
+
+pub async fn wait_for_pulse_until(
+    read_fn: &mut impl AsyncFnMut() -> u16,
+    mut pulse_detection: impl FnMut(u16) -> bool,
+    sample_interval: Duration,
+    timeout: Instant,
+) -> Option<(Instant, u16)> {
+    use embassy_futures::select::Either::*;
+    loop {
+        let next = Timer::after(sample_interval);
+        match select(Timer::at(timeout), read_fn()).await {
+            First(()) => return None,
+            Second(_) if Instant::now() >= timeout => return None,
+            Second(adc_value) if pulse_detection(adc_value) => {
+                return Some((Instant::now(), adc_value));
+            }
+            Second(_) => {}
+        };
+        next.await;
+    }
+}
+
+pub async fn average_over(
+    read_fn: &mut impl AsyncFnMut() -> u16,
+    duration: Duration,
+    samples: u8,
+) -> u16 {
+    let interval = duration / samples as u32;
+    let mut sum = 0u32;
+    for _ in 0..samples {
+        let next = Instant::now() + interval;
+        sum += read_fn().await as u32;
+        Timer::at(next).await;
+    }
+    (sum / samples as u32) as u16
+}
+
+fn detect_rising_edge(v: u16) -> bool {
+    v > PULSE_THRESHOLD_RISING
+}
+
+fn detect_falling_edge(v: u16) -> bool {
+    v < PULSE_THRESHOLD_FALLING
 }
