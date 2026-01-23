@@ -1,4 +1,4 @@
 #![no_std]
 
-pub mod generator;
+pub mod cardiac_model;
 pub mod output;

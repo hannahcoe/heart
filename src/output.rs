@@ -1,4 +1,4 @@
-use crate::generator::{Dropout, DropoutGenerator, HeartbeatGenerator};
+use crate::cardiac_model::generator::{Dropout, DropoutGenerator, HeartbeatGenerator};
 
 #[embassy_executor::task]
 async fn output_task() {
