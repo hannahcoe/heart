@@ -23,7 +23,7 @@ use esp_hal::ledc::{
 use esp_hal::peripherals::{ADC1, GPIO2, LEDC};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
-use heart::generator::{DropoutGenerator, HeartbeatGenerator};
+use heart::cardiac_model::generator::{DropoutGenerator, HeartbeatGenerator};
 use heart::output;
 use panic_rtt_target as _;
 

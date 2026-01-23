@@ -1,7 +1,7 @@
 use embassy_futures::select::select;
 use embassy_time::{Duration, Instant, Timer};
 
-use crate::generator::{Dropout, Heartbeat};
+use crate::cardiac_model::generator::{Dropout, Heartbeat};
 
 const PULSE_LENGTH: Duration = Duration::from_millis(70);
 const PULSE_DETECT_SAMPLE_FREQUENCY: Duration = Duration::from_millis(1);
