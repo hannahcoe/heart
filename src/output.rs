@@ -17,6 +17,7 @@ const MAX_EXTERNAL_DELAY: Duration = Duration::from_millis(110);
 pub enum Death {
     UnnecessaryPulse { time: Instant, value: u16 },
     TooLate,
+    TooLong,
     WrongAmplitude(u16),
 }
 
@@ -72,13 +73,18 @@ pub async fn simulate_heart(
                 }
 
                 // wait for pulse end (at most until next pulse)
-                wait_for_pulse_until(
+                if wait_for_pulse_until(
                     &mut input,
                     detect_falling_edge,
                     PULSE_DETECT_SAMPLE_FREQUENCY,
                     heartbeat.next_beat,
                 )
-                .await;
+                .await
+                .is_none()
+                {
+                    // pulse lasted until next beat
+                    return Death::TooLong;
+                }
             }
         }
 
