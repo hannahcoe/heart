@@ -54,7 +54,6 @@ impl Default for Init {
 }
 
 /// Can be used at the start of pacemaker development.
-#[cfg(feature = "mode_stable")]
 mod stable {
     use crate::cardiac_model::{
         generator::CardiacLoadState,
@@ -62,7 +61,7 @@ mod stable {
     };
     use core::marker::PhantomData;
 
-    pub(crate) struct Stable<'a> {
+    pub struct Stable<'a> {
         pub(super) heart_rate: Bpm,
         pub(super) amplitude: Volt,
         pub(super) dropout_rate: u8,
@@ -86,6 +85,13 @@ mod stable {
     }
 
     impl<'a> super::ModePlan<'a> for Stable<'a> {
+        const IS_STABLE: bool = true;
+
+        fn default_values() -> (Bpm, Volt, u8) {
+            let m = Self::default();
+            (m.heart_rate, m.amplitude, m.dropout_rate)
+        }
+
         fn next_state(&mut self) -> Option<&'a CardiacLoadState> {
             None
         }
@@ -94,14 +100,16 @@ mod stable {
 
 /// The calculations for heart rate and amplitude are based on the given states
 /// The order of the states is fixed, as given in [`STATES`].
-#[cfg(feature = "mode_seeded")]
 mod seeded {
-    use crate::cardiac_model::generator::CardiacLoadState;
+    use crate::cardiac_model::{
+        generator::CardiacLoadState,
+        types::{Bpm, Volt},
+    };
 
     /// A statemachine that starts with init and then iterates in a ring over the states.
     /// The calculations of heart rate, amplitude and dropout are seeded on the values
     /// in the [`CardiacLoadState`]s in states and on their order in schedule.
-    pub(crate) struct Seeded<'a> {
+    pub struct Seeded<'a> {
         init: super::Init,
         /// All configured states for the statemachine.
         states: [CardiacLoadState; super::STATES.len()],
@@ -126,6 +134,11 @@ mod seeded {
     }
 
     impl<'a> super::ModePlan<'a> for Seeded<'a> {
+        fn default_values() -> (Bpm, Volt, u8) {
+            let m = super::Stable::default();
+            (m.heart_rate, m.amplitude, m.dropout_rate)
+        }
+
         fn next_state(&mut self) -> Option<&'a CardiacLoadState> {
             self.schedule.next()
         }
@@ -157,11 +170,14 @@ mod seeded {
 
 /// The calculations for heart rate and amplitude are based on the given states.
 /// The order of the states is choosen at random.
-#[cfg(feature = "mode_pseudo_random")]
 mod pseudo_random {
-    use crate::cardiac_model::generator::CardiacLoadState;
+    use crate::cardiac_model::{
+        config::Init,
+        generator::CardiacLoadState,
+        types::{Bpm, Volt},
+    };
 
-    pub(crate) struct PseudoRandom<'a> {
+    pub struct PseudoRandom<'a> {
         init: super::Init,
         /// All configured states for the statemachine.
         states: [CardiacLoadState; super::STATES.len()],
@@ -203,41 +219,50 @@ mod pseudo_random {
     }
 
     impl<'a> super::ModePlan<'a> for PseudoRandom<'a> {
+        fn default_values() -> (Bpm, Volt, u8) {
+            let x = Init::default();
+            (x.hr, x.amplitude, 0)
+        }
+
         fn next_state(&mut self) -> Option<&'a CardiacLoadState> {
             self.schedule.next()
         }
     }
 }
 
-#[cfg(not(any(
+pub use pseudo_random::PseudoRandom;
+pub use seeded::Seeded;
+pub use stable::Stable;
+
+#[cfg(any(
     feature = "mode_stable",
-    feature = "mode_seeded",
-    feature = "mode_pseudo_random"
-)))]
-compile_error!("Select a mode feature: mode_stable | mode_seeded | mode_pseudo_random.");
+    // default to stable-mode
+    not(any(
+        feature = "mode_stable",
+        feature = "mode_seeded",
+        feature = "mode_pseudo_random"
+    ))
+))]
+pub type DefaultMode<'a> = Stable<'a>;
+
+#[cfg(feature = "mode_seeded")]
+pub type DefaultMode<'a> = Seeded<'a>;
+
+#[cfg(feature = "mode_pseudo_random")]
+pub type DefaultMode<'a> = PseudoRandom<'a>;
 
 #[cfg(any(
     all(feature = "mode_stable", feature = "mode_pseudo_random"),
     all(feature = "mode_stable", feature = "mode_seeded"),
     all(feature = "mode_pseudo_random", feature = "mode_seeded"),
 ))]
-compile_error!("Select exactly ONE mode feature.");
+compile_error!("Select at most ONE mode feature.");
 
-#[cfg(feature = "mode_stable")]
-#[allow(unused_lifetimes)]
-pub type SelectedMode<'a> = stable::Stable<'a>;
+pub trait ModePlan<'a> {
+    const IS_STABLE: bool = false;
 
-#[cfg(feature = "mode_seeded")]
-pub type SelectedMode<'a> = seeded::Seeded<'a>;
+    fn default_values() -> (Bpm, Volt, u8);
 
-#[cfg(feature = "mode_pseudo_random")]
-pub type SelectedMode<'a> = pseudo_random::PseudoRandom<'a>;
-
-pub(crate) fn make_mode<'a>() -> SelectedMode<'a> {
-    Default::default()
-}
-
-pub(crate) trait ModePlan<'a> {
     fn next_state(&mut self) -> Option<&'a CardiacLoadState> {
         None
     }
@@ -247,16 +272,6 @@ pub(crate) trait ModePlan<'a> {
 ///
 /// - In `mode_stable`, the values come from the `stable::Static` configuration.
 /// - In all other modes, the values come from `Init`.
-pub(crate) fn generator_defaults() -> (Bpm, Volt, u8) {
-    #[cfg(feature = "mode_stable")]
-    {
-        let m = stable::Stable::default();
-        (m.heart_rate, m.amplitude, m.dropout_rate)
-    }
-
-    #[cfg(any(feature = "mode_seeded", feature = "mode_pseudo_random"))]
-    {
-        let init = Init::default();
-        (init.hr, init.amplitude, 0)
-    }
+pub(crate) fn generator_defaults<'a, Mode: ModePlan<'a>>() -> (Bpm, Volt, u8) {
+    Mode::default_values()
 }

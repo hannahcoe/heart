@@ -24,7 +24,7 @@ use esp_hal::peripherals::{ADC1, GPIO2, LEDC};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use heart::cardiac_model::generator::{DropoutGenerator, HeartbeatGenerator};
-use heart::output;
+use heart::{cardiac_model, output};
 use panic_rtt_target as _;
 
 extern crate alloc;
@@ -134,7 +134,7 @@ async fn output_task(
         &mut read,
         &mut write,
         v_into_percentage(1500, 5000),
-        HeartbeatGenerator::default(),
+        HeartbeatGenerator::<cardiac_model::config::DefaultMode<'static>>::default(),
         DropoutGenerator::default(),
     )
     .await;
