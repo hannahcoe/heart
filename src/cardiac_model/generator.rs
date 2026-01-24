@@ -1,3 +1,5 @@
+use core::marker::PhantomData;
+
 use crate::cardiac_model::{
     config,
     config::ModePlan,
@@ -14,11 +16,11 @@ pub struct Heartbeat {
 }
 
 #[derive(Default)]
-pub struct HeartbeatGenerator<'a> {
-    inner: HeartbeatInner<'a>,
+pub struct HeartbeatGenerator<'a, Mode: ModePlan<'a>> {
+    inner: HeartbeatInner<'a, Mode>,
 }
 
-impl<'a> Iterator for HeartbeatGenerator<'a> {
+impl<'a, Mode: ModePlan<'a>> Iterator for HeartbeatGenerator<'a, Mode> {
     type Item = Heartbeat;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -26,8 +28,8 @@ impl<'a> Iterator for HeartbeatGenerator<'a> {
     }
 }
 
-struct HeartbeatInner<'a> {
-    mode: config::SelectedMode<'a>,
+struct HeartbeatInner<'a, Mode: ModePlan<'a>> {
+    mode: Mode,
 
     next_beat: Instant,
     period: Duration,
@@ -35,6 +37,8 @@ struct HeartbeatInner<'a> {
 
     phase: Phase,
     current_dropout_rate: u8,
+
+    _phantom: PhantomData<&'a ()>,
 }
 
 #[allow(dead_code)]
@@ -55,48 +59,29 @@ enum Phase {
     },
 }
 
-impl<'a> Default for HeartbeatInner<'a> {
+impl<'a, Mode: ModePlan<'a> + Default> Default for HeartbeatInner<'a, Mode> {
     fn default() -> Self {
-        let (hr, amplitude, dropout_rate) = config::generator_defaults();
+        let (hr, amplitude, dropout_rate) = Mode::default_values();
         let period = Duration::from_millis(hr.to_period_ms() as u64);
-
-        let mode = config::make_mode::<'a>();
-
-        // mode_stable: no init phase, no schedule; keep values fixed
-        #[cfg(feature = "mode_stable")]
-        {
-            Self {
-                mode,
-                next_beat: Instant::now(),
-                period,
-                amplitude,
-                phase: Phase::Stable,
-                current_dropout_rate: dropout_rate,
-            }
-        }
-
-        // all other modes: start from init values; init beats come from config init
-        #[cfg(any(feature = "mode_seeded", feature = "mode_pseudo_random"))]
-        {
-            let init_beats = config::Init::default().duration;
-            Self {
-                mode,
-                next_beat: Instant::now(),
-                period,
-                amplitude,
-                phase: Phase::Init {
-                    remaining: init_beats,
-                },
-                current_dropout_rate: dropout_rate,
-            }
+        Self {
+            mode: Mode::default(),
+            next_beat: Instant::now(),
+            period,
+            amplitude,
+            phase: if Mode::IS_STABLE {
+                Phase::Stable
+            } else {
+                Phase::Init {
+                    remaining: config::Init::default().duration,
+                }
+            },
+            current_dropout_rate: dropout_rate,
+            _phantom: PhantomData,
         }
     }
 }
 
-impl<'a> HeartbeatInner<'a>
-where
-    config::SelectedMode<'a>: config::ModePlan<'a>,
-{
+impl<'a, Mode: ModePlan<'a>> HeartbeatInner<'a, Mode> {
     // TODO something strange with init and states unused in mode_seeded
     fn step_plan(&mut self) {
         match self.phase {
@@ -174,10 +159,7 @@ where
     }
 }
 
-impl<'a> Iterator for HeartbeatInner<'a>
-where
-    config::SelectedMode<'a>: config::ModePlan<'a>,
-{
+impl<'a, Mode: ModePlan<'a>> Iterator for HeartbeatInner<'a, Mode> {
     type Item = Heartbeat;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -226,7 +208,7 @@ impl VoltBounds {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct CardiacLoadState {
+pub struct CardiacLoadState {
     pub(crate) hr_bounds: HeartRateBounds,
     pub(crate) amplitude_bounds: VoltBounds,
     pub(crate) beats_per_phase: u8,
@@ -317,11 +299,7 @@ pub struct DropoutGenerator {
 
 impl Default for DropoutGenerator {
     fn default() -> Self {
-        let (_hr, _amplitude, dropout_rate) = config::generator_defaults();
-        Self {
-            counter: 0,
-            drop_every: dropout_rate as u32,
-        }
+        Self::new_for_plan::<config::Stable>()
     }
 }
 
@@ -331,6 +309,9 @@ impl DropoutGenerator {
             counter: 0,
             drop_every: drop_every as u32,
         }
+    }
+    pub fn new_for_plan<'a, Mode: ModePlan<'a>>() -> Self {
+        Self::new(Mode::default_values().2)
     }
 
     pub fn set_drop_every(&mut self, drop_every: u8) {

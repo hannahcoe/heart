@@ -1,6 +1,6 @@
 /// Beats per Minute
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
-pub(crate) struct Bpm(pub u8);
+pub struct Bpm(pub u8);
 
 impl Bpm {
     #[inline] // TODO check type
@@ -11,7 +11,7 @@ impl Bpm {
 
 /// Amplitude as fraction of 5V
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
-pub(crate) struct Volt(pub f32);
+pub struct Volt(pub f32);
 
 impl Volt {
     #[inline]
