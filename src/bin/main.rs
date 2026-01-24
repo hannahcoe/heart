@@ -38,7 +38,7 @@ esp_bootloader_esp_idf::esp_app_desc!();
     reason = "it's not unusual to allocate larger buffers etc. in main"
 )]
 #[esp_rtos::main]
-async fn main(spawner: Spawner) -> ! {
+async fn main(spawner: Spawner) {
     // generator version: 1.1.0
 
     rtt_target::rtt_init_defmt!();
@@ -74,10 +74,6 @@ async fn main(spawner: Spawner) -> ! {
         peripherals.ADC1,
         peripherals.GPIO2,
     ));
-
-    loop {
-        Timer::after(Duration::from_secs(60)).await;
-    }
 }
 
 pub fn v_into_percentage(v: u16, v_max: u16) -> u16 {
