@@ -19,6 +19,7 @@ pub enum Death {
     TooLate,
     TooLong,
     WrongAmplitude(u16),
+    OldAge,
 }
 
 pub async fn simulate_heart(
@@ -100,7 +101,9 @@ pub async fn simulate_heart(
             return Death::UnnecessaryPulse { time, value };
         }
     }
-    unreachable!("Failed to generate next heartbeat");
+
+    // No new heartbeat to generate
+    Death::OldAge
 }
 
 pub async fn wait_for_pulse_until(
