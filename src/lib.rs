@@ -1,4 +1,5 @@
 #![no_std]
 
 pub mod cardiac_model;
+pub mod display;
 pub mod output;
