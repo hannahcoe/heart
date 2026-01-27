@@ -1,6 +1,6 @@
 use display_interface::DisplayError;
 use embassy_futures::select::{Either, select};
-use embassy_time::{Instant, Timer};
+use embassy_time::Timer;
 use embedded_graphics::{
     Drawable,
     prelude::{DrawTargetExt, Point, Size},
@@ -93,8 +93,6 @@ impl<'a> Display<'a> {
         let mut update_value = None;
         loop {
             let next_update = self.screen.update(update_value.take());
-            // HACK: This is somehow needed, otherwise execution may freeze at the await below?
-            let next_update = Instant::from_millis(next_update.as_millis());
             self.draw().await?;
             if let Either::Second(update) =
                 select(Timer::at(next_update), update_receiver.next_message_pure()).await
