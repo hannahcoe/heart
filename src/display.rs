@@ -29,6 +29,7 @@ mod screen;
 mod update;
 
 pub use update::Update;
+pub use update::channel::*;
 
 type HardwareDisplay<'a> = Ssd1306Async<
     I2CInterface<I2c<'a, Async>>,
@@ -87,17 +88,17 @@ impl<'a> Display<'a> {
         Ok(())
     }
 
-    pub async fn start(
-        &mut self,
-        mut poll_value: impl AsyncFnMut() -> Update,
-    ) -> Result<(), DisplayError> {
+    pub async fn start(&mut self) -> Result<(), DisplayError> {
+        let mut update_receiver = UPDATE_CHANNEL.subscriber().unwrap();
         let mut update_value = None;
         loop {
             let next_update = self.screen.update(update_value.take());
             // HACK: This is somehow needed, otherwise execution may freeze at the await below?
             let next_update = Instant::from_millis(next_update.as_millis());
             self.draw().await?;
-            if let Either::Second(update) = select(Timer::at(next_update), poll_value()).await {
+            if let Either::Second(update) =
+                select(Timer::at(next_update), update_receiver.next_message_pure()).await
+            {
                 update_value = Some(update);
             }
         }

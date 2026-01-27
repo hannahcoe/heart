@@ -25,7 +25,7 @@ use esp_hal::peripherals::{ADC1, GPIO2, LEDC};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use heart::cardiac_model::generator::{DropoutGenerator, HeartbeatGenerator};
-use heart::display::{Display, Update};
+use heart::display::{Display, UPDATE_CHANNEL, Update};
 use heart::{cardiac_model, output};
 use panic_rtt_target as _;
 
@@ -98,14 +98,7 @@ async fn display_task(i2c: AnyI2c<'static>, scl: AnyPin<'static>, sda: AnyPin<'s
     };
     info!("Initialized display");
 
-    if let Err(e) = display
-        .start(async || Update::NewBeat {
-            value: 67,
-            output: true,
-            delta_ms: 420,
-        })
-        .await
-    {
+    if let Err(e) = display.start().await {
         error!("Display task crashed: {:?}", e);
     }
 }
@@ -164,14 +157,25 @@ async fn output_task(
         debug!("Set duty to {}", v);
     };
 
+    let display_update = UPDATE_CHANNEL.immediate_publisher();
+
     let death = output::simulate_heart(
         &mut read,
         &mut write,
         v_into_percentage(1500, 5000),
         HeartbeatGenerator::<cardiac_model::config::DefaultMode<'static>>::default(),
         DropoutGenerator::default(),
+        |delta, value, output| {
+            display_update.publish_immediate(Update::NewBeat {
+                value,
+                output,
+                delta_ms: delta.as_millis() as u16,
+            })
+        },
     )
     .await;
+
+    display_update.publish_immediate(Update::Death(death));
 
     info!("Died: {}", death);
 }
