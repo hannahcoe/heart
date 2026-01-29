@@ -74,6 +74,10 @@ async fn main(spawner: Spawner) {
         sw_interrupt.software_interrupt1,
     )));
 
+    if let Err(e) = spawner.spawn(leds_task(peripherals.RMT, peripherals.GPIO10.into())) {
+        error!("Failed to start leds task: {:?}", e);
+    }
+
     if let Err(e) = spawner.spawn(display_task(
         peripherals.I2C0.into(),
         peripherals.GPIO6.into(),
