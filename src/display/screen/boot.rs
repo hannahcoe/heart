@@ -6,7 +6,10 @@ use embedded_graphics::{
     prelude::{DrawTarget, Point},
 };
 
-use crate::display::{HEIGHT, Update, WIDTH, update::Updatable};
+use crate::{
+    display::{HEIGHT, Update, WIDTH},
+    update::Updatable,
+};
 
 #[derive(Default)]
 pub struct BootScreen {}

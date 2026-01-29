@@ -26,9 +26,11 @@ use esp_hal::rmt::{Rmt, TxChannelConfig, TxChannelCreator};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use heart::cardiac_model::generator::{DropoutGenerator, HeartbeatGenerator};
-use heart::display::{Display, UPDATE_CHANNEL, Update};
+use heart::display::Display;
 use heart::leds::color::Color;
 use heart::leds::driver::{LedDriver, PL9823};
+use heart::update::Update;
+use heart::update::channel::UPDATE_CHANNEL;
 use heart::{cardiac_model, output};
 use panic_rtt_target as _;
 

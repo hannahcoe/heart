@@ -1,10 +1,9 @@
 use embassy_time::Instant;
 use embedded_graphics::{Drawable, pixelcolor::BinaryColor, prelude::DrawTarget};
 
-use crate::display::{
-    Update,
-    screen::{boot::BootScreen, graph::GraphScreen},
-    update::Updatable,
+use crate::{
+    display::screen::{boot::BootScreen, graph::GraphScreen},
+    update::{Updatable, Update},
 };
 
 mod boot;
