@@ -27,7 +27,7 @@ use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use heart::cardiac_model::generator::{DropoutGenerator, HeartbeatGenerator};
 use heart::display::Display;
-use heart::leds::color::Color;
+use heart::leds::LedManager;
 use heart::leds::driver::{LedDriver, PL9823};
 use heart::update::Update;
 use heart::update::channel::UPDATE_CHANNEL;
@@ -111,13 +111,11 @@ async fn leds_task(rmt: RMT<'static>, pin: AnyPin<'static>) {
         }
     };
 
-    let mut leds = LedDriver::<PL9823>::new(channel);
+    let driver = LedDriver::<PL9823>::new(channel);
+    let mut leds = LedManager::new(driver);
 
-    if let Err(e) = leds
-        .send_colors::<49>(&[Color { r: 0, g: 255, b: 0 }, Color { r: 255, g: 0, b: 0 }])
-        .await
-    {
-        error!("Failed to send LED colors: {:?}", e);
+    if let Err(e) = leds.start().await {
+        error!("LEDs task crashed: {:?}", e);
     }
 }
 

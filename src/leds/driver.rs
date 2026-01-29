@@ -73,6 +73,10 @@ impl<T> Ws2812Like<T> {
     }
 }
 
+pub const fn min_buffer_size(len: usize) -> usize {
+    len * 8 * 3 + 1
+}
+
 impl<O: ToBytes<Color>> LedDriver<O> {
     pub fn new(channel: Channel<'static, Async, Tx>) -> Self {
         Self {
