@@ -12,7 +12,7 @@ pub struct Boot {
 
 impl Boot {
     const UPDATE_FREQUENCY: Duration = Duration::from_hz(30);
-    const UPDATE_DELTA: u16 = 1;
+    const UPDATE_DELTA: u16 = 10;
 }
 
 impl StateUpdate for Boot {

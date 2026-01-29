@@ -10,6 +10,7 @@ pub struct Normal {}
 
 impl Normal {
     const UPDATE_FREQUENCY: Duration = Duration::from_hz(30);
+    const IDLE_UPDATE_DELTA: u8 = 10;
 
     const BEAT_COLOR: Color = Color { r: 0, g: 255, b: 0 };
     const NO_BEAT_COLOR: Color = Color {
@@ -21,9 +22,9 @@ impl Normal {
     fn idle_step(&mut self, leds: &mut Leds) {
         // go towards default blue color
         leds.modify(|leds| {
-            leds.r = leds.r.saturating_sub(1);
-            leds.g = leds.g.saturating_sub(1);
-            leds.b = leds.b.saturating_add(1);
+            leds.r = leds.r.saturating_sub(Self::IDLE_UPDATE_DELTA);
+            leds.g = leds.g.saturating_sub(Self::IDLE_UPDATE_DELTA);
+            leds.b = leds.b.saturating_add(Self::IDLE_UPDATE_DELTA);
         });
     }
     fn receive_update(&mut self, leds: &mut Leds, update: Update) {
