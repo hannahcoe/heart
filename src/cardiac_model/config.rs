@@ -3,13 +3,11 @@ use crate::cardiac_model::{
     types::{Bpm, Volt},
 };
 
-// TODO add jitter option to calulcations and toggle in config
-
 /// |ΔHR| ≤ 3 BPM / beat
 pub(crate) const STEP_LIMIT_HEART_RATE: Bpm = Bpm(3);
 /// |A[n+1] - A[n]| <= 0.15V/beat
 pub(crate) const STEP_LIMIT_AMPLITUDE: Volt = Volt::from_f32(0.15);
-/// Amplitude nees to plateu if the direction (increase/decrease) changes
+/// Amplitude needs to plateu if the direction (increase/decrease) changes
 pub(crate) const REQUIRED_PLATEAU_AMPLITUDE: u8 = 2;
 
 const REST: CardiacLoadState = CardiacLoadState {
