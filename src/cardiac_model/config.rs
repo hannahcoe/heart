@@ -3,13 +3,11 @@ use crate::cardiac_model::{
     types::{Bpm, Volt},
 };
 
-// TODO add jitter option to calulcations and toggle in config
-
 /// |ΔHR| ≤ 3 BPM / beat
 pub(crate) const STEP_LIMIT_HEART_RATE: Bpm = Bpm(3);
 /// |A[n+1] - A[n]| <= 0.15V/beat
-pub(crate) const STEP_LIMIT_AMPLITUDE: Volt = Volt(0.15);
-/// Amplitude nees to plateu if the direction (increase/decrease) changes
+pub(crate) const STEP_LIMIT_AMPLITUDE: Volt = Volt::from_f32(0.15);
+/// Amplitude needs to plateu if the direction (increase/decrease) changes
 pub(crate) const REQUIRED_PLATEAU_AMPLITUDE: u8 = 2;
 
 const REST: CardiacLoadState = CardiacLoadState {
@@ -40,14 +38,11 @@ pub(crate) struct Init {
     pub(crate) duration: u8,
 }
 
-// TODO REMINDER
-// We need a transition from Init to the first scheduled phase - if it is random we may not be in
-// range
 impl Default for Init {
     fn default() -> Self {
         Self {
             hr: Bpm(72),
-            amplitude: Volt(0.95),
+            amplitude: Volt::from_f32(0.95),
             duration: 10,
         }
     }
@@ -75,7 +70,7 @@ mod stable {
         fn default() -> Self {
             Self {
                 heart_rate: Bpm(72),
-                amplitude: Volt(0.95),
+                amplitude: Volt::from_f32(0.95),
                 // Set to 0 to disable dropouts
                 dropout_rate: 10,
 
