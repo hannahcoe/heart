@@ -55,7 +55,7 @@ impl Drawable for GraphScreen {
             if self.dead {
                 "X_X"
             } else if !is_sending {
-                "*_*"
+                "*w*"
             } else if self.blink_timer < BLINK_TIME_CLOSED {
                 "-_-"
             } else {
