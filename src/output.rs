@@ -28,8 +28,15 @@ pub async fn simulate_heart(
     max_difference: u16,
     heartbeat_generator: impl Iterator<Item = Heartbeat>,
     dropout_generator: impl Iterator<Item = Dropout>,
+    mut logger: impl FnMut(Duration, u8, bool),
 ) -> Death {
     for (heartbeat, dropout) in heartbeat_generator.zip(dropout_generator) {
+        logger(
+            heartbeat.next_beat.saturating_duration_since(Instant::now()),
+            heartbeat.amplitude,
+            matches!(dropout, Dropout::Beat),
+        );
+
         match dropout {
             Dropout::Beat => {
                 // do beat

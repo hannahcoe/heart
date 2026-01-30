@@ -8,12 +8,13 @@
 #![deny(clippy::large_stack_frames)]
 
 use alloc::boxed::Box;
-use defmt::{debug, info, warn};
+use defmt::{debug, error, info, warn};
 use embassy_executor::Spawner;
 use embassy_time::{Duration, Timer};
 use esp_hal::analog::adc::{Adc, AdcCalCurve, AdcConfig, Attenuation};
 use esp_hal::clock::CpuClock;
 use esp_hal::gpio::AnyPin;
+use esp_hal::i2c::master::AnyI2c;
 use esp_hal::interrupt;
 use esp_hal::ledc::channel::{self, ChannelHW, ChannelIFace};
 use esp_hal::ledc::{
@@ -24,6 +25,7 @@ use esp_hal::peripherals::{ADC1, GPIO2, LEDC};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use heart::cardiac_model::generator::{DropoutGenerator, HeartbeatGenerator};
+use heart::display::{Display, UPDATE_CHANNEL, Update};
 use heart::{cardiac_model, output};
 use panic_rtt_target as _;
 
@@ -67,6 +69,14 @@ async fn main(spawner: Spawner) {
         sw_interrupt.software_interrupt1,
     )));
 
+    if let Err(e) = spawner.spawn(display_task(
+        peripherals.I2C0.into(),
+        peripherals.GPIO6.into(),
+        peripherals.GPIO5.into(),
+    )) {
+        error!("Failed to start display task: {:?}", e);
+    }
+
     let priority_spawner = priority_executor.start(interrupt::Priority::Priority15);
     priority_spawner.must_spawn(output_task(
         peripherals.LEDC,
@@ -74,6 +84,23 @@ async fn main(spawner: Spawner) {
         peripherals.ADC1,
         peripherals.GPIO2,
     ));
+}
+
+#[embassy_executor::task]
+async fn display_task(i2c: AnyI2c<'static>, scl: AnyPin<'static>, sda: AnyPin<'static>) {
+    let mut display = Display::new(i2c, scl, sda).await;
+    let display = match display.as_mut() {
+        Ok(display) => display,
+        Err(e) => {
+            error!("Failed to initialize display: {:?}", e);
+            return;
+        }
+    };
+    info!("Initialized display");
+
+    if let Err(e) = display.start().await {
+        error!("Display task crashed: {:?}", e);
+    }
 }
 
 pub fn v_into_percentage(v: u16, v_max: u16) -> u16 {
@@ -130,14 +157,25 @@ async fn output_task(
         debug!("Set duty to {}", v);
     };
 
+    let display_update = UPDATE_CHANNEL.immediate_publisher();
+
     let death = output::simulate_heart(
         &mut read,
         &mut write,
         v_into_percentage(1500, 5000),
         HeartbeatGenerator::<cardiac_model::config::DefaultMode<'static>>::default(),
         DropoutGenerator::default(),
+        |delta, value, output| {
+            display_update.publish_immediate(Update::NewBeat {
+                value,
+                output,
+                delta_ms: delta.as_millis() as u16,
+            })
+        },
     )
     .await;
+
+    display_update.publish_immediate(Update::Death(death));
 
     info!("Died: {}", death);
 }
