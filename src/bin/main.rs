@@ -83,6 +83,9 @@ async fn main(spawner: Spawner) {
         error!("Failed to start display task: {:?}", e);
     }
 
+    // Wait two seconds for everything (including pacemaker) to initialize
+    Timer::after_secs(2).await;
+
     let priority_spawner = priority_executor.start(interrupt::Priority::Priority15);
     priority_spawner.must_spawn(output_task(
         peripherals.LEDC,
