@@ -11,9 +11,11 @@ use embedded_graphics::{
 };
 use heapless::{String, format};
 
-use crate::display::{
-    HEIGHT, Update, WIDTH,
-    history::{BarGraphHistoryDisplay, History},
+use crate::{
+    display::{
+        HEIGHT, Update, WIDTH,
+        history::{BarGraphHistoryDisplay, History},
+    },
     update::Updatable,
 };
 

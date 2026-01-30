@@ -21,11 +21,16 @@ use esp_hal::ledc::{
     LSGlobalClkSource, Ledc, LowSpeed,
     timer::{self, TimerIFace},
 };
-use esp_hal::peripherals::{ADC1, GPIO2, LEDC};
+use esp_hal::peripherals::{ADC1, GPIO2, LEDC, RMT};
+use esp_hal::rmt::{Rmt, TxChannelConfig, TxChannelCreator};
 use esp_hal::time::Rate;
 use esp_hal::timer::timg::TimerGroup;
 use heart::cardiac_model::generator::{DropoutGenerator, HeartbeatGenerator};
-use heart::display::{Display, UPDATE_CHANNEL, Update};
+use heart::display::Display;
+use heart::leds::LedManager;
+use heart::leds::driver::{LedDriver, PL9823};
+use heart::update::Update;
+use heart::update::channel::UPDATE_CHANNEL;
 use heart::{cardiac_model, output};
 use panic_rtt_target as _;
 
@@ -69,6 +74,10 @@ async fn main(spawner: Spawner) {
         sw_interrupt.software_interrupt1,
     )));
 
+    if let Err(e) = spawner.spawn(leds_task(peripherals.RMT, peripherals.GPIO10.into())) {
+        error!("Failed to start leds task: {:?}", e);
+    }
+
     if let Err(e) = spawner.spawn(display_task(
         peripherals.I2C0.into(),
         peripherals.GPIO6.into(),
@@ -84,6 +93,34 @@ async fn main(spawner: Spawner) {
         peripherals.ADC1,
         peripherals.GPIO2,
     ));
+}
+
+#[embassy_executor::task]
+async fn leds_task(rmt: RMT<'static>, pin: AnyPin<'static>) {
+    let freq = Rate::from_mhz(80);
+    let rmt = match Rmt::new(rmt, freq) {
+        Ok(rmt) => rmt,
+        Err(e) => {
+            error!("Failed to initialize remote peripheral: {:?}", e);
+            return;
+        }
+    }
+    .into_async();
+    let tx_config = TxChannelConfig::default().with_clk_divider(8);
+    let channel = match rmt.channel0.configure_tx(pin, tx_config) {
+        Ok(channel) => channel,
+        Err(e) => {
+            error!("Failed to configure transmit channel for LEDs: {:?}", e);
+            return;
+        }
+    };
+
+    let driver = LedDriver::<PL9823>::new(channel);
+    let mut leds = LedManager::new(driver);
+
+    if let Err(e) = leds.start().await {
+        error!("LEDs task crashed: {:?}", e);
+    }
 }
 
 #[embassy_executor::task]
