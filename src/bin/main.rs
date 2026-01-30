@@ -31,7 +31,7 @@ use heart::leds::LedManager;
 use heart::leds::driver::{LedDriver, PL9823};
 use heart::update::Update;
 use heart::update::channel::UPDATE_CHANNEL;
-use heart::{cardiac_model, output};
+use heart::{cardiac_model, output, wifi};
 use panic_rtt_target as _;
 
 extern crate alloc;
@@ -62,10 +62,7 @@ async fn main(spawner: Spawner) {
 
     info!("Embassy initialized!");
 
-    let radio_init = esp_radio::init().expect("Failed to initialize Wi-Fi/BLE controller");
-    let (mut _wifi_controller, _interfaces) =
-        esp_radio::wifi::new(&radio_init, peripherals.WIFI, Default::default())
-            .expect("Failed to initialize Wi-Fi controller");
+    wifi::start_wifi(&spawner, peripherals.WIFI).await;
 
     // standard spawner
     let _ = spawner;

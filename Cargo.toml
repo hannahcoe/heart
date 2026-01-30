@@ -37,7 +37,7 @@ esp-rtos = { version = "0.2.0", features = [
 defmt                  = "1.0.1"
 esp-bootloader-esp-idf = { version = "0.4.0", features = ["defmt", "esp32c3"] }
 
-embassy-net = { version = "0.7.1", features = [
+embassy-net = { version = "0.8.0", features = [
   "defmt",
   "dhcpv4",
   "medium-ethernet",
@@ -83,6 +83,9 @@ display-interface = { version = "0.5.0", features = ["defmt-03"] }
 embedded-graphics-core = { version = "0.4.0", features = ["defmt"] }
 heapless = { version = "0.9.2", features = ["defmt"] }
 embassy-sync = { version = "0.7.2", features = ["defmt"] }
+edge-dhcp = { version = "0.7.0", features = ["defmt"] }
+edge-nal = "0.6.0"
+edge-nal-embassy = { version = "0.8.1", features = ["defmt"] }
 
 [dev-dependencies]
 embedded-test = { version = "0.7.0", features = [
