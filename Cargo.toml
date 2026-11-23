@@ -21,7 +21,7 @@ default = []
 
 mode_stable = []
 mode_seeded = []
-mode_pseudo_random = []
+mode_random = []
 
 [dependencies]
 esp-hal = { version = "~1.0", features = ["defmt", "esp32c3", "unstable"] }

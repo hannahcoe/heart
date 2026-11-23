@@ -164,56 +164,58 @@ mod seeded {
 }
 
 /// The calculations for heart rate and amplitude are based on the given states.
-/// The order of the states is choosen at random.
-mod pseudo_random {
+/// The order of the states is chosen at random.
+mod random {
+    use esp_hal::rng::Rng;
+
     use crate::cardiac_model::{
         config::Init,
         generator::CardiacLoadState,
         types::{Bpm, Volt},
     };
 
-    pub struct PseudoRandom<'a> {
+    pub struct Random<'a> {
         init: super::Init,
         /// All configured states for the statemachine.
         states: [CardiacLoadState; super::STATES.len()],
-        /// Schedule for the states to be used. It picks an element out of states with a pseudorandom
-        /// function.
-        schedule: PseudoRandomScheduleGenerator<'a>,
+        /// Schedule for the states to be used. It picks an element out of states using the
+        /// hardware random number generator.
+        schedule: RandomScheduleGenerator<'a>,
     }
 
-    impl Default for PseudoRandom<'_> {
+    impl Default for Random<'_> {
         fn default() -> Self {
             Self {
                 init: Default::default(),
                 states: super::STATES,
-                schedule: PseudoRandomScheduleGenerator::new(&super::STATES),
+                schedule: RandomScheduleGenerator::new(&super::STATES),
             }
         }
     }
 
-    struct PseudoRandomScheduleGenerator<'a> {
+    struct RandomScheduleGenerator<'a> {
         states: &'a [CardiacLoadState; super::STATES.len()],
     }
 
-    impl<'a> PseudoRandomScheduleGenerator<'a> {
+    impl<'a> RandomScheduleGenerator<'a> {
         const fn new(states: &'a [CardiacLoadState; super::STATES.len()]) -> Self {
             Self { states }
         }
     }
 
-    impl<'a> Iterator for PseudoRandomScheduleGenerator<'a> {
+    impl<'a> Iterator for RandomScheduleGenerator<'a> {
         type Item = &'a CardiacLoadState;
 
         fn next(&mut self) -> Option<Self::Item> {
-            todo!("Choose a random index in the range.");
-            let idx = 0;
+            let rng = Rng::new();
+            let random: u32 = rng.random();
+            let idx = (random as usize) % self.states.len();
 
-            let item = &self.states[idx];
-            Some(item)
+            Some(&self.states[idx])
         }
     }
 
-    impl<'a> super::ModePlan<'a> for PseudoRandom<'a> {
+    impl<'a> super::ModePlan<'a> for Random<'a> {
         fn default_values() -> (Bpm, Volt, u8) {
             let x = Init::default();
             (x.hr, x.amplitude, 0)
@@ -225,7 +227,7 @@ mod pseudo_random {
     }
 }
 
-pub use pseudo_random::PseudoRandom;
+pub use random::Random;
 pub use seeded::Seeded;
 pub use stable::Stable;
 
@@ -235,7 +237,7 @@ pub use stable::Stable;
     not(any(
         feature = "mode_stable",
         feature = "mode_seeded",
-        feature = "mode_pseudo_random"
+        feature = "mode_random"
     ))
 ))]
 pub type DefaultMode<'a> = Stable<'a>;
@@ -243,13 +245,13 @@ pub type DefaultMode<'a> = Stable<'a>;
 #[cfg(feature = "mode_seeded")]
 pub type DefaultMode<'a> = Seeded<'a>;
 
-#[cfg(feature = "mode_pseudo_random")]
-pub type DefaultMode<'a> = PseudoRandom<'a>;
+#[cfg(feature = "mode_random")]
+pub type DefaultMode<'a> = Random<'a>;
 
 #[cfg(any(
-    all(feature = "mode_stable", feature = "mode_pseudo_random"),
+    all(feature = "mode_stable", feature = "mode_random"),
     all(feature = "mode_stable", feature = "mode_seeded"),
-    all(feature = "mode_pseudo_random", feature = "mode_seeded"),
+    all(feature = "mode_random", feature = "mode_seeded"),
 ))]
 compile_error!("Select at most ONE mode feature.");
 
