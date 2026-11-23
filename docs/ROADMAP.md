@@ -37,3 +37,8 @@ further processing or analysis.
 	recorded data to be inspected or downloaded for grading.
 - [ ] Keep logging bounded and suitable for the device's memory/network
 	constraints; expose enough history to review a complete run where practical.
+
+### Development Setup
+
+- [ ] Identify the exact ESP32-C3 development-board model, then document and
+	verify build-and-flash setup instructions for Windows 11, macOS, and Ubuntu.

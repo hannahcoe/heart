@@ -31,6 +31,12 @@ selects stable Rust, the `rust-src` component, and the
 `riscv32imc-unknown-none-elf` target. A compatible ESP32-C3 debug connection
 must be attached for flashing.
 
+Platform-specific setup steps:
+
+- [Windows 11](docs/setup/windows-11.md)
+- [macOS](docs/setup/macos.md)
+- [Ubuntu](docs/setup/ubuntu.md)
+
 From the project directory, compile and flash the default build with:
 
 ```sh
