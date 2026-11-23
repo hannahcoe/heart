@@ -104,6 +104,7 @@ mod seeded {
     /// A statemachine that starts with init and then iterates in a ring over the states.
     /// The calculations of heart rate, amplitude and dropout are seeded on the values
     /// in the [`CardiacLoadState`]s in states and on their order in schedule.
+    #[allow(dead_code)]
     pub struct Seeded<'a> {
         init: super::Init,
         /// All configured states for the statemachine.
@@ -174,6 +175,7 @@ mod random {
         types::{Bpm, Volt},
     };
 
+    #[allow(dead_code)]
     pub struct Random<'a> {
         init: super::Init,
         /// All configured states for the statemachine.
@@ -269,6 +271,7 @@ pub trait ModePlan<'a> {
 ///
 /// - In `mode_stable`, the values come from the `stable::Static` configuration.
 /// - In all other modes, the values come from `Init`.
+#[allow(dead_code)]
 pub(crate) fn generator_defaults<'a, Mode: ModePlan<'a>>() -> (Bpm, Volt, u8) {
     Mode::default_values()
 }
