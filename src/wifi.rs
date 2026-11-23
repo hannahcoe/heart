@@ -143,6 +143,7 @@ pub async fn start_wifi(spawner: &Spawner, wifi: WIFI<'static>) {
         return;
     };
 
+    // TODO: Serve bounded heart-behavior and pacemaker-input history over HTTP for browser-based review.
     if let Err(e) = spawner.spawn(wifi_task(wifi)) {
         error!("Failed to start WiFi task: {:?}", e);
     }
