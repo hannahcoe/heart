@@ -8,25 +8,57 @@ version      = "0.1.0"
 name = "heart"
 path = "./src/bin/main.rs"
 test = false
+required-features = ["firmware"]
 
 [[test]]
 harness = false
 name    = "hello_test"
+required-features = ["firmware"]
+
+[[test]]
+name = "host_sim"
+path = "tests/host_sim.rs"
+required-features = ["host-tests"]
 
 [lib]
 test = false
 
 [features]
-default = []
+default = ["firmware"]
+firmware = [
+  "dep:esp-rtos",
+  "dep:esp-bootloader-esp-idf",
+  "dep:embassy-net",
+  "dep:embedded-io",
+  "dep:embedded-io-async",
+  "dep:esp-alloc",
+  "dep:panic-rtt-target",
+  "dep:rtt-target",
+  "dep:embassy-executor",
+  "dep:esp-radio",
+  "dep:smoltcp",
+  "dep:critical-section",
+  "dep:static_cell",
+  "dep:ssd1306",
+  "dep:embedded-graphics",
+  "dep:display-interface",
+  "dep:embedded-graphics-core",
+  "dep:heapless",
+  "dep:embassy-sync",
+  "dep:edge-dhcp",
+  "dep:edge-nal",
+  "dep:edge-nal-embassy",
+]
+host-tests = ["embassy-time/mock-driver", "embassy-time/generic-queue-8", "critical-section/std"]
 
 mode_stable = []
 mode_seeded = []
 mode_random = []
+mock-pacemaker = ["firmware"]
 
 [dependencies]
-esp-hal = { version = "~1.0", features = ["defmt", "esp32c3", "unstable"] }
 
-esp-rtos = { version = "0.2.0", features = [
+esp-rtos = { version = "0.2.0", optional = true, features = [
   "defmt",
   "embassy",
   "esp-alloc",
@@ -35,24 +67,24 @@ esp-rtos = { version = "0.2.0", features = [
 ] }
 
 defmt                  = "1.0.1"
-esp-bootloader-esp-idf = { version = "0.4.0", features = ["defmt", "esp32c3"] }
+esp-bootloader-esp-idf = { version = "0.4.0", features = ["defmt", "esp32c3"], optional = true }
 
-embassy-net = { version = "0.8.0", features = [
+embassy-net = { version = "0.8.0", optional = true, features = [
   "defmt",
   "dhcpv4",
   "medium-ethernet",
   "tcp",
   "udp",
 ] }
-embedded-io = { version = "0.7.1", features = ["defmt"] }
-embedded-io-async = { version = "0.7.0", features = ["defmt"] }
-esp-alloc = { version = "0.9.0", features = ["defmt"] }
-panic-rtt-target = { version = "0.2.0", features = ["defmt"] }
-rtt-target = { version = "0.6.2", features = ["defmt"] }
+embedded-io = { version = "0.7.1", features = ["defmt"], optional = true }
+embedded-io-async = { version = "0.7.0", features = ["defmt"], optional = true }
+esp-alloc = { version = "0.9.0", features = ["defmt"], optional = true }
+panic-rtt-target = { version = "0.2.0", features = ["defmt"], optional = true }
+rtt-target = { version = "0.6.2", features = ["defmt"], optional = true }
 # for more networking protocol support see https://crates.io/crates/edge-net
-embassy-executor = { version = "0.9.1", features = ["defmt"] }
+embassy-executor = { version = "0.9.1", features = ["defmt"], optional = true }
 embassy-time = { version = "0.5.0", features = ["defmt"] }
-esp-radio = { version = "0.17.0", features = [
+esp-radio = { version = "0.17.0", optional = true, features = [
   "defmt",
   "esp-alloc",
   "esp32c3",
@@ -60,7 +92,7 @@ esp-radio = { version = "0.17.0", features = [
   "unstable",
   "wifi",
 ] }
-smoltcp = { version = "0.12.0", default-features = false, features = [
+smoltcp = { version = "0.12.0", optional = true, default-features = false, features = [
   "defmt",
   "medium-ethernet",
   "multicast",
@@ -74,20 +106,23 @@ smoltcp = { version = "0.12.0", default-features = false, features = [
   "socket-udp",
 ] }
 
-critical-section = "1.2.0"
-static_cell      = "2.1.1"
+critical-section = { version = "1.2.0", optional = true }
+static_cell      = { version = "2.1.1", optional = true }
 embassy-futures =  "0.1.2"
-ssd1306 = { version = "0.10.0", features = ["async"] }
-embedded-graphics = { version = "0.8.1", features = ["defmt"] }
-display-interface = { version = "0.5.0", features = ["defmt-03"] }
-embedded-graphics-core = { version = "0.4.0", features = ["defmt"] }
-heapless = { version = "0.9.2", features = ["defmt"] }
-embassy-sync = { version = "0.7.2", features = ["defmt"] }
-edge-dhcp = { version = "0.7.0", features = ["defmt"] }
-edge-nal = "0.6.0"
-edge-nal-embassy = { version = "0.8.1", features = ["defmt"] }
+ssd1306 = { version = "0.10.0", features = ["async"], optional = true }
+embedded-graphics = { version = "0.8.1", features = ["defmt"], optional = true }
+display-interface = { version = "0.5.0", features = ["defmt-03"], optional = true }
+embedded-graphics-core = { version = "0.4.0", features = ["defmt"], optional = true }
+heapless = { version = "0.9.2", features = ["defmt"], optional = true }
+embassy-sync = { version = "0.7.2", features = ["defmt"], optional = true }
+edge-dhcp = { version = "0.7.0", features = ["defmt"], optional = true }
+edge-nal = { version = "0.6.0", optional = true }
+edge-nal-embassy = { version = "0.8.1", features = ["defmt"], optional = true }
 
-[dev-dependencies]
+[target.'cfg(target_arch = "riscv32")'.dependencies]
+esp-hal = { version = "~1.0", features = ["defmt", "esp32c3", "unstable"] }
+
+[target.'cfg(target_arch = "riscv32")'.dev-dependencies]
 embedded-test = { version = "0.7.0", features = [
   "defmt",
   "embassy",

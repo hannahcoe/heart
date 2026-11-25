@@ -1,9 +1,11 @@
 fn main() {
-    linker_be_nice();
-    println!("cargo:rustc-link-arg-tests=-Tembedded-test.x");
-    println!("cargo:rustc-link-arg=-Tdefmt.x");
-    // make sure linkall.x is the last linker script (otherwise might cause problems with flip-link)
-    println!("cargo:rustc-link-arg=-Tlinkall.x");
+    if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("riscv32") {
+        linker_be_nice();
+        println!("cargo:rustc-link-arg-tests=-Tembedded-test.x");
+        println!("cargo:rustc-link-arg=-Tdefmt.x");
+        // Keep linkall.x last to avoid conflicts with flip-link.
+        println!("cargo:rustc-link-arg=-Tlinkall.x");
+    }
 }
 
 fn linker_be_nice() {

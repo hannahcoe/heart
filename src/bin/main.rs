@@ -11,6 +11,9 @@ use alloc::boxed::Box;
 use defmt::{debug, error, info, warn};
 use embassy_executor::Spawner;
 use embassy_time::Timer;
+#[cfg(feature = "mock-pacemaker")]
+use embassy_time::{Duration, Instant};
+#[cfg(not(feature = "mock-pacemaker"))]
 use esp_hal::analog::adc::{Adc, AdcCalCurve, AdcConfig, Attenuation};
 use esp_hal::clock::CpuClock;
 use esp_hal::gpio::AnyPin;
@@ -35,6 +38,51 @@ use heart::{cardiac_model, output, wifi};
 use panic_rtt_target as _;
 
 extern crate alloc;
+
+#[cfg(feature = "mock-pacemaker")]
+struct PacemakerMock {
+    dropout_active: core::cell::Cell<bool>,
+    amplitude: core::cell::Cell<u8>,
+    pulse_started: core::cell::Cell<Option<Instant>>,
+}
+
+#[cfg(feature = "mock-pacemaker")]
+impl PacemakerMock {
+    const fn new() -> Self {
+        Self {
+            dropout_active: core::cell::Cell::new(false),
+            amplitude: core::cell::Cell::new(0),
+            pulse_started: core::cell::Cell::new(None),
+        }
+    }
+
+    fn update(&self, amplitude: u8, heartbeat_output: bool) {
+        self.amplitude.set(amplitude);
+        self.dropout_active.set(!heartbeat_output);
+        self.pulse_started.set(None);
+    }
+
+    fn read(&self) -> u16 {
+        if !self.dropout_active.get() {
+            return 0;
+        }
+
+        let now = Instant::now();
+        let started = match self.pulse_started.get() {
+            Some(started) => started,
+            None => {
+                self.pulse_started.set(Some(now));
+                now
+            }
+        };
+
+        if now.saturating_duration_since(started) < Duration::from_millis(60) {
+            (self.amplitude.get() as u16) << 8
+        } else {
+            0
+        }
+    }
+}
 
 // This creates a default app-descriptor required by the esp-idf bootloader.
 // For more information see: <https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/system/app_image_format.html#application-description>
@@ -158,16 +206,28 @@ pub fn v_into_percentage(v: u16, v_max: u16) -> u16 {
 async fn output_task(
     ledc: LEDC<'static>,
     output_pin: AnyPin<'static>,
-    adc: ADC1<'static>,
-    input_pin: GPIO2<'static>,
+    _adc: ADC1<'static>,
+    _input_pin: GPIO2<'static>,
 ) {
+    #[cfg(not(feature = "mock-pacemaker"))]
     const V_REF: u16 = 1550; // Maximum input voltage in mV at filtered divider
 
+    #[cfg(not(feature = "mock-pacemaker"))]
     let mut config = AdcConfig::new();
+    #[cfg(not(feature = "mock-pacemaker"))]
     let mut input_pin =
-        config.enable_pin_with_cal::<_, AdcCalCurve<_>>(input_pin, Attenuation::_6dB);
-    let mut adc = Adc::new(adc, config).into_async();
+        config.enable_pin_with_cal::<_, AdcCalCurve<_>>(_input_pin, Attenuation::_6dB);
+    #[cfg(not(feature = "mock-pacemaker"))]
+    let mut adc = Adc::new(_adc, config).into_async();
+    #[cfg(not(feature = "mock-pacemaker"))]
     let mut read = async || v_into_percentage(adc.read_oneshot(&mut input_pin).await, V_REF);
+    #[cfg(feature = "mock-pacemaker")]
+    let mock_pacemaker = PacemakerMock::new();
+    #[cfg(feature = "mock-pacemaker")]
+    let mut read = async || mock_pacemaker.read();
+
+    #[cfg(feature = "mock-pacemaker")]
+    warn!("Mock pacemaker enabled; GPIO2 input is ignored");
 
     let mut ledc = Ledc::new(ledc);
     ledc.set_global_slow_clock(LSGlobalClkSource::APBClk);
@@ -203,6 +263,9 @@ async fn output_task(
         HeartbeatGenerator::<cardiac_model::config::DefaultMode<'static>>::default(),
         DropoutGenerator::default(),
         |delta, value, output| {
+            #[cfg(feature = "mock-pacemaker")]
+            mock_pacemaker.update(value, output);
+
             display_update.publish_immediate(Update::NewBeat {
                 value,
                 output,

@@ -65,6 +65,21 @@ Rest, Sleep, or Exercise using the ESP32-C3 hardware random-number generator.
 The seeded and random modes start with 10 initial beats before entering their
 states. To compile one without flashing, replace `cargo run` with `cargo build`.
 
+### Develop Without A Pacemaker
+
+To generate heartbeat output without a pacemaker connected, flash the opt-in
+mock build:
+
+```sh
+cargo run --features mock-pacemaker,mode_stable
+```
+
+The mock ignores GPIO2 and supplies a pacemaker pulse only when the selected
+heart mode expects a dropped beat. The generated heartbeat output and update
+events continue through the normal firmware path. Do not use this feature to
+test real pacemaker input or wiring. The browser diagnostics page and data
+endpoint are still planned, not implemented.
+
 ## Run And Diagnostics
 
 Connect the pacemaker output to GPIO2 and observe the simulated heart output on

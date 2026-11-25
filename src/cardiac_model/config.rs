@@ -166,6 +166,7 @@ mod seeded {
 
 /// The calculations for heart rate and amplitude are based on the given states.
 /// The order of the states is chosen at random.
+#[cfg(target_arch = "riscv32")]
 mod random {
     use esp_hal::rng::Rng;
 
@@ -229,6 +230,7 @@ mod random {
     }
 }
 
+#[cfg(target_arch = "riscv32")]
 pub use random::Random;
 pub use seeded::Seeded;
 pub use stable::Stable;
