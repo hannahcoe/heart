@@ -256,7 +256,7 @@ async fn output_task(
 
     let display_update = UPDATE_CHANNEL.immediate_publisher();
 
-    let death = output::simulate_heart(
+    let death = output::simulate_heart_with_events(
         &mut read,
         &mut write,
         v_into_percentage(1500, 5000),
@@ -272,6 +272,7 @@ async fn output_task(
                 delta_ms: delta.as_millis() as u16,
             })
         },
+        heart::web::record_simulation_event,
     )
     .await;
 

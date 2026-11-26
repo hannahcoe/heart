@@ -8,7 +8,7 @@ use heart::{
         config::Stable,
         generator::{DropoutGenerator, HeartbeatGenerator},
     },
-    output::{Death, simulate_heart},
+    output::{Death, SimulationEvent, simulate_heart, simulate_heart_with_events},
 };
 
 fn run_with_mock_time<F: Future>(future: F) -> F::Output {
@@ -28,16 +28,26 @@ fn run_with_mock_time<F: Future>(future: F) -> F::Output {
 #[test]
 fn host_mock_covers_first_beat_and_stable_dropout() {
     let mut outputs = Vec::new();
-    let quiet_death = run_with_mock_time(simulate_heart(
+    let mut events = Vec::new();
+    let quiet_death = run_with_mock_time(simulate_heart_with_events(
         async || 0,
         |value| outputs.push(value),
         0,
         HeartbeatGenerator::<Stable>::default().take(1),
         DropoutGenerator::new(0).take(1),
         |_, _, _| {},
+        |event| events.push(event),
     ));
 
     assert!(matches!(quiet_death, Death::OldAge));
+    assert!(matches!(
+        events[0],
+        SimulationEvent::BeatPlanned { output: true, .. }
+    ));
+    assert!(matches!(
+        events[1],
+        SimulationEvent::Shutdown(Death::OldAge)
+    ));
     assert_eq!(outputs.len(), 2);
     assert_eq!(outputs[1], 0);
 

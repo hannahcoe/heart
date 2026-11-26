@@ -22,20 +22,55 @@ pub enum Death {
     OldAge,
 }
 
+#[derive(Clone, Copy, Debug, defmt::Format)]
+pub enum SimulationEvent {
+    BeatPlanned { amplitude: u8, output: bool },
+    PacemakerAccepted { time: Instant, amplitude: u16 },
+    Shutdown(Death),
+}
+
 pub async fn simulate_heart(
+    input: impl AsyncFnMut() -> u16,
+    output: impl FnMut(u8),
+    max_difference: u16,
+    heartbeat_generator: impl Iterator<Item = Heartbeat>,
+    dropout_generator: impl Iterator<Item = Dropout>,
+    logger: impl FnMut(Duration, u8, bool),
+) -> Death {
+    simulate_heart_with_events(
+        input,
+        output,
+        max_difference,
+        heartbeat_generator,
+        dropout_generator,
+        logger,
+        |_| {},
+    )
+    .await
+}
+
+pub async fn simulate_heart_with_events(
     mut input: impl AsyncFnMut() -> u16,
     mut output: impl FnMut(u8),
     max_difference: u16,
     heartbeat_generator: impl Iterator<Item = Heartbeat>,
     dropout_generator: impl Iterator<Item = Dropout>,
     mut logger: impl FnMut(Duration, u8, bool),
+    mut event_logger: impl FnMut(SimulationEvent),
 ) -> Death {
     for (heartbeat, dropout) in heartbeat_generator.zip(dropout_generator) {
+        let is_heartbeat = matches!(dropout, Dropout::Beat);
         logger(
-            heartbeat.next_beat.saturating_duration_since(Instant::now()),
+            heartbeat
+                .next_beat
+                .saturating_duration_since(Instant::now()),
             heartbeat.amplitude,
-            matches!(dropout, Dropout::Beat),
+            is_heartbeat,
         );
+        event_logger(SimulationEvent::BeatPlanned {
+            amplitude: heartbeat.amplitude,
+            output: is_heartbeat,
+        });
 
         match dropout {
             Dropout::Beat => {
@@ -52,32 +87,37 @@ pub async fn simulate_heart(
                 .await
                 {
                     output(0); // die
-                    return Death::UnnecessaryPulse { time, value };
+                    let death = Death::UnnecessaryPulse { time, value };
+                    event_logger(SimulationEvent::Shutdown(death));
+                    return death;
                 }
 
                 output(0);
             }
             Dropout::DontBeat => {
                 // wait for pulse rising edge from outside
-                if wait_for_pulse_until(
+                let Some((time, _)) = wait_for_pulse_until(
                     &mut input,
                     detect_rising_edge,
                     PULSE_DETECT_SAMPLE_FREQUENCY,
                     Instant::now() + MAX_EXTERNAL_DELAY,
                 )
                 .await
-                .is_none()
-                {
+                else {
                     // did not detect rising edge
-                    return Death::TooLate;
-                }
+                    let death = Death::TooLate;
+                    event_logger(SimulationEvent::Shutdown(death));
+                    return death;
+                };
 
                 // wait for pulse to settle (due to low-pass)
                 Timer::after(PULSE_SETTLE_TIME).await;
                 // collect multiple samples over a duration to average jitter (due to PWM-generated signal of possibly low frequency)
                 let value = average_over(&mut input, PULSE_SAMPLE_TIME, PULSE_SAMPLE_COUNT).await;
                 if value.abs_diff((heartbeat.amplitude as u16) << 8) >= max_difference {
-                    return Death::WrongAmplitude(value);
+                    let death = Death::WrongAmplitude(value);
+                    event_logger(SimulationEvent::Shutdown(death));
+                    return death;
                 }
 
                 // wait for pulse end (at most until next pulse)
@@ -91,8 +131,15 @@ pub async fn simulate_heart(
                 .is_none()
                 {
                     // pulse lasted until next beat
-                    return Death::TooLong;
+                    let death = Death::TooLong;
+                    event_logger(SimulationEvent::Shutdown(death));
+                    return death;
                 }
+
+                event_logger(SimulationEvent::PacemakerAccepted {
+                    time,
+                    amplitude: value,
+                });
             }
         }
 
@@ -105,12 +152,16 @@ pub async fn simulate_heart(
         )
         .await
         {
-            return Death::UnnecessaryPulse { time, value };
+            let death = Death::UnnecessaryPulse { time, value };
+            event_logger(SimulationEvent::Shutdown(death));
+            return death;
         }
     }
 
     // No new heartbeat to generate
-    Death::OldAge
+    let death = Death::OldAge;
+    event_logger(SimulationEvent::Shutdown(death));
+    death
 }
 
 pub async fn wait_for_pulse_until(

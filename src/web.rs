@@ -6,6 +6,7 @@ use embassy_sync::{blocking_mutex::Mutex, blocking_mutex::raw::CriticalSectionRa
 use embassy_time::{Duration, with_timeout};
 use heapless::String;
 
+use crate::output::{Death, SimulationEvent};
 use crate::update::{Update, channel::UPDATE_CHANNEL};
 
 const PAGE: &str = include_str!("../web/index.html");
@@ -13,6 +14,9 @@ const REQUEST_BUFFER_SIZE: usize = 512;
 const SOCKET_BUFFER_SIZE: usize = 1024;
 const JSON_CAPACITY: usize = 160;
 const HEADER_CAPACITY: usize = 192;
+const EVENT_HISTORY_CAPACITY: usize = 16;
+const EVENT_RESPONSE_ITEMS: usize = 8;
+const EVENT_RESPONSE_CAPACITY: usize = 2048;
 
 #[derive(Clone, Copy, Default)]
 struct Telemetry {
@@ -33,6 +37,56 @@ static TELEMETRY: Mutex<CriticalSectionRawMutex, RefCell<Telemetry>> =
         output: false,
         delta_ms: 0,
     }));
+
+#[derive(Clone, Copy)]
+struct StoredEvent {
+    sequence: u32,
+    time_ms: u64,
+    event: SimulationEvent,
+}
+
+#[derive(Clone, Copy)]
+struct EventHistory {
+    entries: [Option<StoredEvent>; EVENT_HISTORY_CAPACITY],
+    next_index: usize,
+    length: usize,
+    next_sequence: u32,
+    evicted: u32,
+}
+
+impl EventHistory {
+    const fn new() -> Self {
+        Self {
+            entries: [None; EVENT_HISTORY_CAPACITY],
+            next_index: 0,
+            length: 0,
+            next_sequence: 1,
+            evicted: 0,
+        }
+    }
+
+    fn push(&mut self, event: SimulationEvent) {
+        self.entries[self.next_index] = Some(StoredEvent {
+            sequence: self.next_sequence,
+            time_ms: embassy_time::Instant::now().as_millis(),
+            event,
+        });
+        self.next_sequence = self.next_sequence.saturating_add(1);
+        self.next_index = (self.next_index + 1) % EVENT_HISTORY_CAPACITY;
+        if self.length == EVENT_HISTORY_CAPACITY {
+            self.evicted = self.evicted.saturating_add(1);
+        } else {
+            self.length += 1;
+        }
+    }
+}
+
+static EVENT_HISTORY: Mutex<CriticalSectionRawMutex, RefCell<EventHistory>> =
+    Mutex::new(RefCell::new(EventHistory::new()));
+
+pub fn record_simulation_event(event: SimulationEvent) {
+    EVENT_HISTORY.lock(|history| history.borrow_mut().push(event));
+}
 
 struct WebServer {
     stack: Stack<'static>,
@@ -86,6 +140,16 @@ impl WebServer {
                 }
                 Some(b"/api/status") => {
                     let json = status_json();
+                    send_response(
+                        &mut socket,
+                        "200 OK",
+                        "application/json; charset=utf-8",
+                        json.as_bytes(),
+                    )
+                    .await;
+                }
+                Some(b"/api/events") => {
+                    let json = events_json();
                     send_response(
                         &mut socket,
                         "200 OK",
@@ -161,6 +225,102 @@ fn status_json() -> String<JSON_CAPACITY> {
     }
 
     json
+}
+
+fn events_json() -> String<EVENT_RESPONSE_CAPACITY> {
+    let history = EVENT_HISTORY.lock(|history| *history.borrow());
+    let mut json = String::new();
+    let response_length = history.length.min(EVENT_RESPONSE_ITEMS);
+    let _ = write!(
+        json,
+        "{{\"retained\":{},\"evicted\":{},\"events\":[",
+        history.length, history.evicted
+    );
+
+    let oldest_index =
+        (history.next_index + EVENT_HISTORY_CAPACITY - response_length) % EVENT_HISTORY_CAPACITY;
+    for offset in 0..response_length {
+        let index = (oldest_index + offset) % EVENT_HISTORY_CAPACITY;
+        let Some(entry) = history.entries[index] else {
+            continue;
+        };
+        if offset > 0 {
+            let _ = json.push(',');
+        }
+        write_event_json(&mut json, entry);
+    }
+
+    let _ = json.push_str("]}");
+    json
+}
+
+fn write_event_json(json: &mut String<EVENT_RESPONSE_CAPACITY>, entry: StoredEvent) {
+    match entry.event {
+        SimulationEvent::BeatPlanned { amplitude, output } => {
+            let (kind, detail) = if output {
+                ("beat", "Heart output scheduled")
+            } else {
+                ("dropout", "Heart output skipped; waiting for pacemaker")
+            };
+            let _ = write!(
+                json,
+                "{{\"seq\":{},\"time_ms\":{},\"type\":\"{kind}\",\"detail\":\"{detail}\",\"amplitude\":{amplitude}}}",
+                entry.sequence, entry.time_ms
+            );
+        }
+        SimulationEvent::PacemakerAccepted { time, amplitude } => {
+            let _ = write!(
+                json,
+                "{{\"seq\":{},\"time_ms\":{},\"type\":\"pacemaker_accepted\",\"detail\":\"Pacemaker impulse accepted\",\"detected_ms\":{},\"amplitude\":{amplitude}}}",
+                entry.sequence,
+                entry.time_ms,
+                time.as_millis()
+            );
+        }
+        SimulationEvent::Shutdown(death) => write_shutdown_json(json, entry, death),
+    }
+}
+
+fn write_shutdown_json(
+    json: &mut String<EVENT_RESPONSE_CAPACITY>,
+    entry: StoredEvent,
+    death: Death,
+) {
+    match death {
+        Death::UnnecessaryPulse { time, value } => {
+            let _ = write!(
+                json,
+                "{{\"seq\":{},\"time_ms\":{},\"type\":\"shutdown\",\"detail\":\"Unnecessary pacemaker impulse\",\"detected_ms\":{},\"amplitude\":{value}}}",
+                entry.sequence,
+                entry.time_ms,
+                time.as_millis()
+            );
+        }
+        Death::TooLate => {
+            write_shutdown_detail(json, entry, "Pacemaker impulse missing or too late")
+        }
+        Death::TooLong => write_shutdown_detail(json, entry, "Pacemaker pulse lasted too long"),
+        Death::WrongAmplitude(value) => {
+            let _ = write!(
+                json,
+                "{{\"seq\":{},\"time_ms\":{},\"type\":\"shutdown\",\"detail\":\"Pacemaker amplitude outside tolerance\",\"amplitude\":{value}}}",
+                entry.sequence, entry.time_ms
+            );
+        }
+        Death::OldAge => write_shutdown_detail(json, entry, "Simulation completed"),
+    }
+}
+
+fn write_shutdown_detail(
+    json: &mut String<EVENT_RESPONSE_CAPACITY>,
+    entry: StoredEvent,
+    detail: &str,
+) {
+    let _ = write!(
+        json,
+        "{{\"seq\":{},\"time_ms\":{},\"type\":\"shutdown\",\"detail\":\"{detail}\"}}",
+        entry.sequence, entry.time_ms
+    );
 }
 
 fn record_update(update: Update) {

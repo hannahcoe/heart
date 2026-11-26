@@ -285,6 +285,23 @@
     .cycle-row dt { color: var(--muted); }
     .cycle-row dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
 
+    .event-list { margin: 0; padding: 0 22px; list-style: none; }
+
+    .event-row {
+      display: grid;
+      grid-template-columns: 72px 140px minmax(0, 1fr);
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid #e8ebe6;
+      font-size: 11px;
+    }
+
+    .event-row:last-child { border-bottom: 0; }
+    .event-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .event-type { color: var(--green); font-weight: 700; }
+    .event-detail { min-width: 0; overflow-wrap: anywhere; }
+    .event-empty { padding: 20px 22px; color: var(--muted); font-size: 12px; }
+
     .footer-note {
       margin: 20px 0 0;
       color: var(--muted);
@@ -310,6 +327,8 @@
       .monitor-grid { grid-template-columns: 1fr; }
       .panel-head { padding-right: 16px; padding-left: 16px; }
       .events { padding-right: 16px; padding-left: 16px; }
+      .event-list { padding-right: 16px; padding-left: 16px; }
+      .event-row { grid-template-columns: 64px 105px minmax(0, 1fr); gap: 8px; }
       .footer-note { text-align: left; }
     }
 
@@ -381,6 +400,16 @@
       </article>
     </section>
 
+    <article class="panel" style="margin-top: 20px">
+      <header class="panel-head">
+        <h2>Recent simulation events</h2>
+        <span class="panel-meta" id="event-count">No events</span>
+      </header>
+      <ol class="event-list" id="event-list" aria-live="polite">
+        <li class="event-empty">Connect to the device to see emitted simulation events.</li>
+      </ol>
+    </article>
+
     <p class="footer-note">Schedule offset is time remaining until the scheduled beat when the sample was published.</p>
   </main>
   <script>
@@ -399,7 +428,9 @@
       count: document.querySelector("#data-count"),
       meter: document.querySelector("#level-meter"),
       fill: document.querySelector("#level-fill"),
-      percent: document.querySelector("#level-percent")
+      percent: document.querySelector("#level-percent"),
+      eventCount: document.querySelector("#event-count"),
+      eventList: document.querySelector("#event-list")
     };
 
     function render(data, preview = false) {
@@ -438,8 +469,56 @@
       fields.source.textContent = preview ? "Sample data · preview only" : "Live device data";
     }
 
+    function renderEvents(data) {
+      const events = data.events || [];
+      fields.eventCount.textContent = `${events.length} shown · ${data.retained || 0} retained · ${data.evicted || 0} evicted`;
+      fields.eventList.replaceChildren();
+      if (!events.length) {
+        const empty = document.createElement("li");
+        empty.className = "event-empty";
+        empty.textContent = "No simulation events emitted yet.";
+        fields.eventList.append(empty);
+        return;
+      }
+
+      for (const event of events.slice().reverse()) {
+        const row = document.createElement("li");
+        row.className = "event-row";
+        const time = document.createElement("time");
+        time.className = "event-time";
+        time.textContent = `${(event.time_ms / 1000).toFixed(1)} s`;
+        const type = document.createElement("span");
+        type.className = "event-type";
+        type.textContent = event.type.replaceAll("_", " ");
+        const detail = document.createElement("span");
+        detail.className = "event-detail";
+        detail.textContent = event.amplitude === undefined
+          ? event.detail
+          : `${event.detail} · amplitude ${event.amplitude}`;
+        row.append(time, type, detail);
+        fields.eventList.append(row);
+      }
+    }
+
+    function renderEventError() {
+      fields.eventCount.textContent = "Event history unavailable; retrying";
+      if (!fields.eventList.querySelector(".event-row")) {
+        fields.eventList.replaceChildren();
+        const message = document.createElement("li");
+        message.className = "event-empty";
+        message.textContent = "Could not load event history. Device status is checked separately.";
+        fields.eventList.append(message);
+      }
+    }
+
     if (location.protocol === "file:") {
       render({ status: "preview", beats: 42, value: 214, output: true, delta_ms: 833 }, true);
+      renderEvents({ retained: 4, evicted: 0, events: [
+        { time_ms: 12000, type: "beat", detail: "Heart output scheduled", amplitude: 48 },
+        { time_ms: 12830, type: "dropout", detail: "Heart output skipped; waiting for pacemaker" },
+        { time_ms: 12910, type: "pacemaker_accepted", detail: "Pacemaker impulse accepted", amplitude: 12288 },
+        { time_ms: 16000, type: "shutdown", detail: "Simulation completed" }
+      ] });
     } else {
       async function refresh() {
         try {
@@ -453,9 +532,17 @@
           fields.freshness.textContent = "Retrying";
           fields.state.textContent = "No connection";
           fields.detail.textContent = "Could not read the device status endpoint.";
-        } finally {
-          window.setTimeout(refresh, 1000);
         }
+
+        try {
+          const eventsResponse = await fetch("/api/events", { cache: "no-store" });
+          if (!eventsResponse.ok) throw new Error("event request failed");
+          renderEvents(await eventsResponse.json());
+        } catch {
+          renderEventError();
+        }
+
+        window.setTimeout(refresh, 1000);
       }
 
       fields.connection.textContent = "Connecting to device";

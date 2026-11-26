@@ -97,7 +97,9 @@ point to view the dashboard. The page polls `/api/status` for the latest
 simulator state, beat-update count, requested 8-bit output level, output
 decision, and schedule offset. The endpoint is a current snapshot, not a
 retained run history; the schedule offset is time remaining until the
-scheduled beat when the sample was published.
+scheduled beat when the sample was published. `/api/events` returns the latest
+simulation events as JSON. The device retains up to 16 events in RAM and the
+dashboard displays up to the latest 8, with retained and evicted counts.
 
 For live firmware logs, use `cargo run` while the board is connected to the
 debug probe. The default log level is `info`; enable debug logs with:
