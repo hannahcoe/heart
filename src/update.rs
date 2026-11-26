@@ -51,7 +51,7 @@ pub mod channel {
 
     const CAPACITY: usize = 2;
     const PUBLISHERS: usize = 0;
-    const SUBSCRIBERS: usize = 2;
+    const SUBSCRIBERS: usize = 3;
 
     pub type UpdateChannel =
         PubSubChannel<CriticalSectionRawMutex, Update, CAPACITY, SUBSCRIBERS, PUBLISHERS>;

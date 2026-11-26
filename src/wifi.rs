@@ -143,12 +143,19 @@ pub async fn start_wifi(spawner: &Spawner, wifi: WIFI<'static>) {
         return;
     };
 
-    // TODO: Serve bounded heart-behavior and pacemaker-input history over HTTP for browser-based review.
+    let web_stack = dhcp.stack;
+
     if let Err(e) = spawner.spawn(wifi_task(wifi)) {
         error!("Failed to start WiFi task: {:?}", e);
     }
     if let Err(e) = spawner.spawn(dhcp_task(dhcp)) {
         error!("Failed to start DHCP task: {:?}", e);
+    }
+    if let Err(e) = spawner.spawn(crate::web::server_task(web_stack)) {
+        error!("Failed to start web server task: {:?}", e);
+    }
+    if let Err(e) = spawner.spawn(crate::web::telemetry_task()) {
+        error!("Failed to start web telemetry task: {:?}", e);
     }
     if let Err(e) = spawner.spawn(ap_start_task(ap_start)) {
         error!("Failed to start AP-Start task: {:?}", e);

@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f2f1eb">
+  <title>Heart / Simulator monitor</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f2f1eb;
+      --surface: #fffefa;
+      --ink: #1d2827;
+      --muted: #687571;
+      --line: #d9ded8;
+      --green: #147d63;
+      --green-soft: #dceee6;
+      --coral: #c44e3d;
+      --gold: #a26d16;
+      --display: Georgia, "Times New Roman", serif;
+      --body: "Trebuchet MS", "Lucida Sans Unicode", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 15px/1.5 var(--body);
+    }
+
+    .masthead {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      padding: 18px clamp(20px, 5vw, 72px);
+      border-bottom: 1px solid var(--line);
+      background: var(--surface);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .brand-mark {
+      display: grid;
+      width: 34px;
+      aspect-ratio: 1;
+      place-items: center;
+      border-radius: 50%;
+      background: var(--coral);
+      color: white;
+      font-size: 18px;
+    }
+
+    .connection {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .connection::before {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--gold);
+      content: "";
+    }
+
+    .connection[data-state="connected"]::before { background: var(--green); }
+    .connection[data-state="error"]::before { background: var(--coral); }
+
+    main {
+      width: min(1120px, 100% - 40px);
+      margin: 0 auto;
+      padding: 48px 0 64px;
+    }
+
+    .intro {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 28px;
+      animation: rise-in 420ms ease-out both;
+    }
+
+    .eyebrow {
+      margin: 0 0 8px;
+      color: var(--green);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+    }
+
+    h1, h2, p { margin-top: 0; }
+
+    h1 {
+      margin-bottom: 0;
+      font: 400 38px/1.1 var(--display);
+    }
+
+    .sample-stamp {
+      max-width: 290px;
+      padding: 9px 12px;
+      border-left: 3px solid var(--gold);
+      background: #f7eccc;
+      color: #614913;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: .5px;
+      text-transform: uppercase;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: var(--line);
+      animation: rise-in 480ms 70ms ease-out both;
+    }
+
+    .metric {
+      min-height: 155px;
+      padding: 22px 24px;
+      background: var(--surface);
+    }
+
+    .metric-label {
+      margin-bottom: 18px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .metric-value {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      font: 400 38px/1 var(--display);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .metric-value small {
+      color: var(--muted);
+      font: 400 12px var(--body);
+    }
+
+    .metric-note {
+      margin: 12px 0 0;
+      color: var(--green);
+      font-size: 11px;
+    }
+
+    .monitor-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.7fr) minmax(240px, .8fr);
+      gap: 20px;
+      margin-top: 20px;
+      animation: rise-in 520ms 140ms ease-out both;
+    }
+
+    .panel {
+      min-width: 0;
+      border: 1px solid var(--line);
+      background: var(--surface);
+    }
+
+    .panel-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 19px 22px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    h2 {
+      margin-bottom: 0;
+      font: 400 19px var(--display);
+    }
+
+    .panel-meta {
+      color: var(--muted);
+      font-size: 11px;
+      white-space: nowrap;
+    }
+
+    .chart-wrap { padding: 14px 18px 8px; }
+
+    .chart {
+      display: block;
+      width: 100%;
+      height: auto;
+      min-height: 150px;
+    }
+
+    .chart-caption {
+      display: flex;
+      justify-content: space-between;
+      padding: 0 4px 12px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .events { list-style: none; margin: 0; padding: 0 22px; }
+
+    .event {
+      display: grid;
+      grid-template-columns: 52px 10px 1fr;
+      align-items: center;
+      gap: 10px;
+      min-height: 61px;
+      border-bottom: 1px solid #e8ebe6;
+      font-size: 12px;
+    }
+
+    .event:last-child { border-bottom: 0; }
+    .event time { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .event-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+    .event-dot.muted { background: #9da8a2; }
+    .event strong { display: block; font-size: 12px; font-weight: 700; }
+    .event small { display: block; color: var(--muted); font-size: 10px; }
+
+    .state-content { padding: 22px; }
+
+    .state-label {
+      margin: 0 0 5px;
+      font: 400 28px/1.15 var(--display);
+    }
+
+    .state-detail {
+      min-height: 22px;
+      margin-bottom: 24px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .level-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 9px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .level-head strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+    .level-track {
+      height: 8px;
+      overflow: hidden;
+      background: #e6ebe5;
+    }
+
+    .level-fill {
+      width: 0;
+      height: 100%;
+      background: var(--green);
+      transition: width 220ms ease-out;
+    }
+
+    .cycle-data { margin: 0; padding: 8px 22px; }
+
+    .cycle-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 13px 0;
+      border-bottom: 1px solid #e8ebe6;
+      font-size: 12px;
+    }
+
+    .cycle-row:last-child { border-bottom: 0; }
+    .cycle-row dt { color: var(--muted); }
+    .cycle-row dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+
+    .footer-note {
+      margin: 20px 0 0;
+      color: var(--muted);
+      font-size: 11px;
+      text-align: right;
+    }
+
+    @keyframes rise-in {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 700px) {
+      main { padding-top: 32px; }
+      .intro { align-items: start; flex-direction: column; }
+      h1 { font-size: 33px; }
+      .sample-stamp { max-width: none; }
+      .metrics { grid-template-columns: 1fr; }
+      .metric { min-height: 0; padding: 16px 18px; }
+      .metric-label { margin-bottom: 10px; }
+      .metric-value { font-size: 32px; }
+      .metric-note { margin-top: 7px; }
+      .monitor-grid { grid-template-columns: 1fr; }
+      .panel-head { padding-right: 16px; padding-left: 16px; }
+      .events { padding-right: 16px; padding-left: 16px; }
+      .footer-note { text-align: left; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">♥</span><span>HEART / FIELD MONITOR</span></div>
+    <div class="connection" id="connection" data-state="preview" role="status">Local preview</div>
+  </header>
+
+  <main>
+    <section class="intro" aria-labelledby="page-title">
+      <div>
+        <p class="eyebrow">Simulation / overview</p>
+        <h1 id="page-title">Cardiac activity</h1>
+      </div>
+      <div class="sample-stamp" id="data-source">Sample data · preview only</div>
+    </section>
+
+    <section class="metrics" aria-label="Live simulator measurements">
+      <article class="metric">
+        <p class="metric-label">Beat updates</p>
+        <div class="metric-value"><span id="data-beats">--</span></div>
+        <p class="metric-note">Since device startup</p>
+      </article>
+      <article class="metric">
+        <p class="metric-label">Requested output level</p>
+        <div class="metric-value"><span id="data-value">--</span><small>/ 255</small></div>
+        <p class="metric-note">8-bit simulator output</p>
+      </article>
+      <article class="metric">
+        <p class="metric-label">Schedule offset</p>
+        <div class="metric-value"><span id="data-delay">--</span><small>ms</small></div>
+        <p class="metric-note">Time remaining at latest update</p>
+      </article>
+    </section>
+
+    <section class="monitor-grid" aria-label="Live simulator details">
+      <article class="panel">
+        <header class="panel-head">
+          <h2>Simulation state</h2>
+          <span class="panel-meta" id="data-freshness">Preview sample</span>
+        </header>
+        <div class="state-content">
+          <p class="state-label" id="state-label">Preview sample</p>
+          <p class="state-detail" id="state-detail">Example values only; not connected to a device.</p>
+          <div class="level-head"><span>Output level</span><strong id="level-percent">84%</strong></div>
+          <div class="level-track" role="meter" aria-label="Requested output level" aria-valuemin="0" aria-valuemax="255" aria-valuenow="214" id="level-meter">
+            <div class="level-fill" id="level-fill"></div>
+          </div>
+        </div>
+      </article>
+
+      <article class="panel">
+        <header class="panel-head">
+          <h2>Latest sample</h2>
+          <span class="panel-meta">Device snapshot</span>
+        </header>
+        <dl class="cycle-data">
+          <div class="cycle-row"><dt>Simulator decision</dt><dd id="data-output">Simulator beat</dd></div>
+          <div class="cycle-row"><dt>Output code</dt><dd id="data-code">214 / 255</dd></div>
+          <div class="cycle-row"><dt>Schedule offset</dt><dd id="data-offset">833 ms</dd></div>
+          <div class="cycle-row"><dt>Updates received</dt><dd id="data-count">42</dd></div>
+        </dl>
+      </article>
+    </section>
+
+    <p class="footer-note">Schedule offset is time remaining until the scheduled beat when the sample was published.</p>
+  </main>
+  <script>
+    const fields = {
+      connection: document.querySelector("#connection"),
+      source: document.querySelector("#data-source"),
+      beats: document.querySelector("#data-beats"),
+      value: document.querySelector("#data-value"),
+      delay: document.querySelector("#data-delay"),
+      freshness: document.querySelector("#data-freshness"),
+      state: document.querySelector("#state-label"),
+      detail: document.querySelector("#state-detail"),
+      output: document.querySelector("#data-output"),
+      code: document.querySelector("#data-code"),
+      offset: document.querySelector("#data-offset"),
+      count: document.querySelector("#data-count"),
+      meter: document.querySelector("#level-meter"),
+      fill: document.querySelector("#level-fill"),
+      percent: document.querySelector("#level-percent")
+    };
+
+    function render(data, preview = false) {
+      const hasValue = Number.isInteger(data.value);
+      const percentage = hasValue ? Math.round(data.value * 100 / 255) : 0;
+      const empty = "—";
+      const stateText = preview ? "Preview sample" : {
+        waiting: "Waiting for data",
+        running: "Simulation running",
+        finished: "Simulation finished"
+      }[data.status] || "Unknown state";
+
+      fields.beats.textContent = data.beats;
+      fields.value.textContent = hasValue ? data.value : empty;
+      fields.delay.textContent = Number.isInteger(data.delta_ms) ? data.delta_ms : empty;
+      fields.count.textContent = data.beats;
+      fields.code.textContent = hasValue ? `${data.value} / 255` : empty;
+      fields.offset.textContent = Number.isInteger(data.delta_ms) ? `${data.delta_ms} ms` : empty;
+      fields.output.textContent = data.output === true ? "Simulator beat" : data.output === false ? "Awaiting pacemaker" : empty;
+      fields.state.textContent = stateText;
+      fields.detail.textContent = preview
+        ? "Example values only; not connected to a device."
+        : data.status === "finished"
+          ? "The simulation ended; the last sample is retained."
+          : data.status === "waiting"
+            ? "The device is reachable; waiting for its first update."
+            : data.output === true
+              ? "The simulator is scheduled to produce this beat."
+              : "This cycle expects an external pacemaker pulse.";
+      fields.freshness.textContent = preview ? "Preview sample" : "Refreshing every second";
+      fields.meter.setAttribute("aria-valuenow", hasValue ? data.value : 0);
+      fields.fill.style.width = `${percentage}%`;
+      fields.percent.textContent = hasValue ? `${percentage}%` : empty;
+      fields.connection.dataset.state = preview ? "preview" : "connected";
+      fields.connection.textContent = preview ? "Local preview" : "Connected to device";
+      fields.source.textContent = preview ? "Sample data · preview only" : "Live device data";
+    }
+
+    if (location.protocol === "file:") {
+      render({ status: "preview", beats: 42, value: 214, output: true, delta_ms: 833 }, true);
+    } else {
+      async function refresh() {
+        try {
+          const response = await fetch("/api/status", { cache: "no-store" });
+          if (!response.ok) throw new Error("status request failed");
+          render(await response.json());
+        } catch {
+          fields.connection.dataset.state = "error";
+          fields.connection.textContent = "Device unavailable";
+          fields.source.textContent = "Waiting for live data";
+          fields.freshness.textContent = "Retrying";
+          fields.state.textContent = "No connection";
+          fields.detail.textContent = "Could not read the device status endpoint.";
+        } finally {
+          window.setTimeout(refresh, 1000);
+        }
+      }
+
+      fields.connection.textContent = "Connecting to device";
+      fields.connection.dataset.state = "connecting";
+      refresh();
+    }
+  </script>
+</body>
+</html>

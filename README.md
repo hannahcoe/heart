@@ -77,8 +77,7 @@ cargo run --features mock-pacemaker,mode_stable
 The mock ignores GPIO2 and supplies a pacemaker pulse only when the selected
 heart mode expects a dropped beat. The generated heartbeat output and update
 events continue through the normal firmware path. Do not use this feature to
-test real pacemaker input or wiring. The browser diagnostics page and data
-endpoint are still planned, not implemented.
+test real pacemaker input or wiring.
 
 ## Run And Diagnostics
 
@@ -93,9 +92,12 @@ The device also starts a Wi-Fi access point:
 - Device address: `192.168.0.1`
 
 The password can be overridden at firmware build time with the `WIFI_PASSWORD`
-environment variable. Wi-Fi currently provides network access and DHCP only;
-there is no browser diagnostics page or run-history endpoint yet. See
-[`docs/ROADMAP.md`](docs/ROADMAP.md) for the planned browser diagnostics.
+environment variable. Open `http://192.168.0.1/` while connected to the access
+point to view the dashboard. The page polls `/api/status` for the latest
+simulator state, beat-update count, requested 8-bit output level, output
+decision, and schedule offset. The endpoint is a current snapshot, not a
+retained run history; the schedule offset is time remaining until the
+scheduled beat when the sample was published.
 
 For live firmware logs, use `cargo run` while the board is connected to the
 debug probe. The default log level is `info`; enable debug logs with:

@@ -9,4 +9,6 @@ pub mod output;
 #[cfg(feature = "firmware")]
 pub mod update;
 #[cfg(feature = "firmware")]
+pub mod web;
+#[cfg(feature = "firmware")]
 pub mod wifi;
