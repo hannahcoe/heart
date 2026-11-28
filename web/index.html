@@ -299,6 +299,7 @@
     .event-row:last-child { border-bottom: 0; }
     .event-time { color: var(--muted); font-variant-numeric: tabular-nums; }
     .event-type { color: var(--green); font-weight: 700; }
+    .event-type[data-kind="anomaly"] { color: var(--coral); }
     .event-detail { min-width: 0; overflow-wrap: anywhere; }
     .event-empty { padding: 20px 22px; color: var(--muted); font-size: 12px; }
 
@@ -489,12 +490,28 @@
         time.textContent = `${(event.time_ms / 1000).toFixed(1)} s`;
         const type = document.createElement("span");
         type.className = "event-type";
-        type.textContent = event.type.replaceAll("_", " ");
+        type.textContent = event.type === "anomaly"
+          ? "MODEL ANOMALY"
+          : event.type.replaceAll("_", " ");
+        type.dataset.kind = event.type;
         const detail = document.createElement("span");
         detail.className = "event-detail";
-        detail.textContent = event.amplitude === undefined
-          ? event.detail
-          : `${event.detail} · amplitude ${event.amplitude}`;
+        const context = [];
+        if (event.expected_amplitude_mv !== undefined) {
+          context.push(`expected ${(event.expected_amplitude_mv / 1000).toFixed(2)} V`);
+        }
+        if (event.measured_amplitude_mv !== undefined) {
+          context.push(`measured ${(event.measured_amplitude_mv / 1000).toFixed(2)} V`);
+        }
+        if (event.heart_output_expected !== undefined) {
+          context.push(event.heart_output_expected ? "heart output expected" : "heart output skipped");
+        }
+        if (Number.isInteger(event.delay_ms)) {
+          context.push(`${event.delay_ms} ms after dropout`);
+        }
+        detail.textContent = context.length
+          ? `${event.detail} · ${context.join(" · ")}`
+          : event.detail;
         row.append(time, type, detail);
         fields.eventList.append(row);
       }
@@ -513,11 +530,10 @@
 
     if (location.protocol === "file:") {
       render({ status: "preview", beats: 42, value: 214, output: true, delta_ms: 833 }, true);
-      renderEvents({ retained: 4, evicted: 0, events: [
-        { time_ms: 12000, type: "beat", detail: "Heart output scheduled", amplitude: 48 },
-        { time_ms: 12830, type: "dropout", detail: "Heart output skipped; waiting for pacemaker" },
-        { time_ms: 12910, type: "pacemaker_accepted", detail: "Pacemaker impulse accepted", amplitude: 12288 },
-        { time_ms: 16000, type: "shutdown", detail: "Simulation completed" }
+      renderEvents({ retained: 3, evicted: 0, events: [
+        { time_ms: 12830, type: "dropout_expected", detail: "Heart output skipped; pacemaker impulse expected", dropout_at_ms: 12830, expected_amplitude_mv: 941, heart_output_expected: false },
+        { time_ms: 12910, type: "pacemaker_accepted", detail: "Pacemaker impulse accepted", dropout_at_ms: 12830, expected_amplitude_mv: 941, measured_amplitude_mv: 938, delay_ms: 80 },
+        { time_ms: 16000, type: "anomaly", detail: "Unexpected OldAge: cardiac model ended; this indicates a model bug" }
       ] });
     } else {
       async function refresh() {

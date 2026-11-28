@@ -6,7 +6,7 @@ use embassy_sync::{blocking_mutex::Mutex, blocking_mutex::raw::CriticalSectionRa
 use embassy_time::{Duration, with_timeout};
 use heapless::String;
 
-use crate::output::{Death, SimulationEvent};
+use crate::output::{BeatContext, Death, SimulationEvent};
 use crate::update::{Update, channel::UPDATE_CHANNEL};
 
 const PAGE: &str = include_str!("../web/index.html");
@@ -256,28 +256,42 @@ fn events_json() -> String<EVENT_RESPONSE_CAPACITY> {
 
 fn write_event_json(json: &mut String<EVENT_RESPONSE_CAPACITY>, entry: StoredEvent) {
     match entry.event {
-        SimulationEvent::BeatPlanned { amplitude, output } => {
-            let (kind, detail) = if output {
-                ("beat", "Heart output scheduled")
-            } else {
-                ("dropout", "Heart output skipped; waiting for pacemaker")
-            };
+        SimulationEvent::DropoutExpected {
+            dropout_at,
+            expected_at,
+            amplitude,
+        } => {
             let _ = write!(
                 json,
-                "{{\"seq\":{},\"time_ms\":{},\"type\":\"{kind}\",\"detail\":\"{detail}\",\"amplitude\":{amplitude}}}",
-                entry.sequence, entry.time_ms
-            );
-        }
-        SimulationEvent::PacemakerAccepted { time, amplitude } => {
-            let _ = write!(
-                json,
-                "{{\"seq\":{},\"time_ms\":{},\"type\":\"pacemaker_accepted\",\"detail\":\"Pacemaker impulse accepted\",\"detected_ms\":{},\"amplitude\":{amplitude}}}",
+                "{{\"seq\":{},\"time_ms\":{},\"type\":\"dropout_expected\",\"detail\":\"Heart output skipped; pacemaker impulse expected\",\"dropout_at_ms\":{},\"expected_at_ms\":{},\"expected_amplitude_mv\":{},\"heart_output_expected\":false}}",
                 entry.sequence,
                 entry.time_ms,
-                time.as_millis()
+                dropout_at.as_millis(),
+                expected_at.as_millis(),
+                amplitude_8bit_to_mv(amplitude)
             );
         }
-        SimulationEvent::Shutdown(death) => write_shutdown_json(json, entry, death),
+        SimulationEvent::PacemakerAccepted {
+            time,
+            dropout_at,
+            expected_at,
+            expected_amplitude,
+            amplitude,
+        } => {
+            let _ = write!(
+                json,
+                "{{\"seq\":{},\"time_ms\":{},\"type\":\"pacemaker_accepted\",\"detail\":\"Pacemaker impulse accepted\",\"detected_ms\":{},\"dropout_at_ms\":{},\"expected_at_ms\":{},\"delay_ms\":{},\"expected_amplitude_mv\":{},\"measured_amplitude_mv\":{}}}",
+                entry.sequence,
+                entry.time_ms,
+                time.as_millis(),
+                dropout_at.as_millis(),
+                expected_at.as_millis(),
+                time.saturating_duration_since(dropout_at).as_millis(),
+                amplitude_8bit_to_mv(expected_amplitude),
+                normalized_amplitude_to_mv(amplitude)
+            );
+        }
+        SimulationEvent::Shutdown { death, beat } => write_shutdown_json(json, entry, death, beat),
     }
 }
 
@@ -285,42 +299,111 @@ fn write_shutdown_json(
     json: &mut String<EVENT_RESPONSE_CAPACITY>,
     entry: StoredEvent,
     death: Death,
+    beat: Option<BeatContext>,
 ) {
     match death {
         Death::UnnecessaryPulse { time, value } => {
             let _ = write!(
                 json,
-                "{{\"seq\":{},\"time_ms\":{},\"type\":\"shutdown\",\"detail\":\"Unnecessary pacemaker impulse\",\"detected_ms\":{},\"amplitude\":{value}}}",
+                "{{\"seq\":{},\"time_ms\":{},\"type\":\"shutdown\",\"detail\":\"Unnecessary pacemaker impulse\",\"detected_ms\":{},\"measured_amplitude_mv\":{}",
                 entry.sequence,
                 entry.time_ms,
-                time.as_millis()
+                time.as_millis(),
+                normalized_amplitude_to_mv(value)
             );
+            if let Some(beat) = beat {
+                let _ = write!(
+                    json,
+                    ",\"delay_ms\":{}",
+                    signed_delay_ms(time, beat.expected_at)
+                );
+                write_beat_context(json, Some(beat));
+            }
+            let _ = json.push('}');
         }
-        Death::TooLate => {
-            write_shutdown_detail(json, entry, "Pacemaker impulse missing or too late")
-        }
-        Death::TooLong => write_shutdown_detail(json, entry, "Pacemaker pulse lasted too long"),
+        Death::TooLate => write_shutdown_detail(
+            json,
+            entry,
+            "shutdown",
+            "Pacemaker impulse missing or too late",
+            beat,
+        ),
+        Death::TooLong => write_shutdown_detail(
+            json,
+            entry,
+            "shutdown",
+            "Pacemaker pulse lasted too long",
+            beat,
+        ),
         Death::WrongAmplitude(value) => {
             let _ = write!(
                 json,
-                "{{\"seq\":{},\"time_ms\":{},\"type\":\"shutdown\",\"detail\":\"Pacemaker amplitude outside tolerance\",\"amplitude\":{value}}}",
-                entry.sequence, entry.time_ms
+                "{{\"seq\":{},\"time_ms\":{},\"type\":\"shutdown\",\"detail\":\"Pacemaker amplitude outside tolerance\",\"measured_amplitude_mv\":{}",
+                entry.sequence,
+                entry.time_ms,
+                normalized_amplitude_to_mv(value)
             );
+            write_beat_context(json, beat);
+            let _ = json.push('}');
         }
-        Death::OldAge => write_shutdown_detail(json, entry, "Simulation completed"),
+        Death::OldAge => write_shutdown_detail(
+            json,
+            entry,
+            "anomaly",
+            "Unexpected OldAge: cardiac model ended; this indicates a model bug",
+            beat,
+        ),
     }
 }
 
 fn write_shutdown_detail(
     json: &mut String<EVENT_RESPONSE_CAPACITY>,
     entry: StoredEvent,
+    kind: &str,
     detail: &str,
+    beat: Option<BeatContext>,
 ) {
     let _ = write!(
         json,
-        "{{\"seq\":{},\"time_ms\":{},\"type\":\"shutdown\",\"detail\":\"{detail}\"}}",
+        "{{\"seq\":{},\"time_ms\":{},\"type\":\"{kind}\",\"detail\":\"{detail}\"",
         entry.sequence, entry.time_ms
     );
+    write_beat_context(json, beat);
+    let _ = json.push('}');
+}
+
+fn write_beat_context(json: &mut String<EVENT_RESPONSE_CAPACITY>, beat: Option<BeatContext>) {
+    if let Some(beat) = beat {
+        let _ = write!(
+            json,
+            ",\"expected_at_ms\":{},\"expected_amplitude_mv\":{},\"heart_output_expected\":{}",
+            beat.expected_at.as_millis(),
+            amplitude_8bit_to_mv(beat.amplitude),
+            beat.output
+        );
+    }
+}
+
+fn amplitude_8bit_to_mv(amplitude: u8) -> u16 {
+    ((amplitude as u32 * 5_000 + u8::MAX as u32 / 2) / u8::MAX as u32) as u16
+}
+
+fn normalized_amplitude_to_mv(amplitude: u16) -> u16 {
+    ((amplitude as u32 * 5_000 + 32_768) / 65_536) as u16
+}
+
+fn signed_delay_ms(actual: embassy_time::Instant, expected: embassy_time::Instant) -> i32 {
+    if actual >= expected {
+        actual
+            .saturating_duration_since(expected)
+            .as_millis()
+            .min(i32::MAX as u64) as i32
+    } else {
+        -(expected
+            .saturating_duration_since(actual)
+            .as_millis()
+            .min(i32::MAX as u64) as i32)
+    }
 }
 
 fn record_update(update: Update) {

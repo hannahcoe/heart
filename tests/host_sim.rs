@@ -40,13 +40,13 @@ fn host_mock_covers_first_beat_and_stable_dropout() {
     ));
 
     assert!(matches!(quiet_death, Death::OldAge));
+    assert_eq!(events.len(), 1);
     assert!(matches!(
         events[0],
-        SimulationEvent::BeatPlanned { output: true, .. }
-    ));
-    assert!(matches!(
-        events[1],
-        SimulationEvent::Shutdown(Death::OldAge)
+        SimulationEvent::Shutdown {
+            death: Death::OldAge,
+            beat: None
+        }
     ));
     assert_eq!(outputs.len(), 2);
     assert_eq!(outputs[1], 0);
@@ -69,16 +69,30 @@ fn host_mock_covers_first_beat_and_stable_dropout() {
     assert_eq!(outputs[1], 0);
 
     outputs.clear();
-    let missing_pulse_death = run_with_mock_time(simulate_heart(
+    let mut missing_events = Vec::new();
+    let missing_pulse_death = run_with_mock_time(simulate_heart_with_events(
         async || 0,
         |value| outputs.push(value),
         1,
         HeartbeatGenerator::<Stable>::default().take(10),
         DropoutGenerator::new(10).take(10),
         |_, _, _| {},
+        |event| missing_events.push(event),
     ));
 
     assert!(matches!(missing_pulse_death, Death::TooLate));
+    assert_eq!(missing_events.len(), 2);
+    assert!(matches!(
+        missing_events[0],
+        SimulationEvent::DropoutExpected { amplitude, .. } if amplitude > 0
+    ));
+    assert!(matches!(
+        missing_events[1],
+        SimulationEvent::Shutdown {
+            death: Death::TooLate,
+            beat: Some(context)
+        } if !context.output && context.amplitude > 0
+    ));
 
     outputs.clear();
     let dropout_due = Cell::new(false);
@@ -88,7 +102,8 @@ fn host_mock_covers_first_beat_and_stable_dropout() {
         .unwrap()
         .amplitude as u16)
         << 8;
-    let paced_death = run_with_mock_time(simulate_heart(
+    let mut paced_events = Vec::new();
+    let paced_death = run_with_mock_time(simulate_heart_with_events(
         async || {
             if !dropout_due.get() {
                 return 0;
@@ -118,9 +133,35 @@ fn host_mock_covers_first_beat_and_stable_dropout() {
                 pulse_started.set(None);
             }
         },
+        |event| paced_events.push(event),
     ));
 
     assert!(matches!(paced_death, Death::OldAge), "{paced_death:?}");
+    assert_eq!(paced_events.len(), 3);
+    assert!(matches!(
+        paced_events[0],
+        SimulationEvent::DropoutExpected { amplitude, .. } if amplitude > 0
+    ));
+    let dropout_at = match paced_events[0] {
+        SimulationEvent::DropoutExpected { dropout_at, .. } => dropout_at,
+        _ => unreachable!(),
+    };
+    assert!(matches!(
+        paced_events[1],
+        SimulationEvent::PacemakerAccepted {
+            time,
+            dropout_at: accepted_dropout_at,
+            amplitude,
+            ..
+        } if amplitude == paced_amplitude && accepted_dropout_at == dropout_at && time >= dropout_at
+    ));
+    assert!(matches!(
+        paced_events[2],
+        SimulationEvent::Shutdown {
+            death: Death::OldAge,
+            beat: None
+        }
+    ));
     assert_eq!(outputs.len(), 18);
     assert!(
         outputs

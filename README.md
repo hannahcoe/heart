@@ -98,8 +98,13 @@ simulator state, beat-update count, requested 8-bit output level, output
 decision, and schedule offset. The endpoint is a current snapshot, not a
 retained run history; the schedule offset is time remaining until the
 scheduled beat when the sample was published. `/api/events` returns the latest
-simulation events as JSON. The device retains up to 16 events in RAM and the
-dashboard displays up to the latest 8, with retained and evicted counts.
+selective simulation events as JSON: expected pacemaker dropouts, accepted
+pacemaker impulses, and shutdowns. Ordinary beats are omitted. The device
+retains up to 16 events in RAM and the dashboard displays up to the latest 8,
+with retained and evicted counts. Pacemaker `delay_ms` is measured from the
+start of the corresponding dropout case to impulse detection. Amplitudes are
+shown in volts. An `OldAge` event is an unexpected cardiac model anomaly for
+debugging, not a successful completion.
 
 For live firmware logs, use `cargo run` while the board is connected to the
 debug probe. The default log level is `info`; enable debug logs with:
